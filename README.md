@@ -1,0 +1,1 @@
+Technical Assessment for Beyond AI interview. 
