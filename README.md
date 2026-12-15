@@ -1,19 +1,85 @@
 # Mindspire University
 
-Next.js starter for the Mindspire University website and staff CMS, built with TypeScript and Tailwind CSS.
+Mindspire University website and staff CMS, built with Next.js, TypeScript, Tailwind CSS and PostgreSQL. Staff can save a homepage headline draft, preview it privately and submit the saved revision for review.
 
 ## Run locally
 
 Use Node.js 24.15+ in the 24.x release line, or Node.js 26+, with npm. The starter was tested with Node.js 26.15.0 and npm 11.21.3.
 
-From the repository root in PowerShell, install dependencies and start the app.
+From the repository root in PowerShell, install dependencies.
 
 ```powershell
 npm.cmd ci
-npm.cmd run dev
 ```
 
-Open [127.0.0.1:3000](http://127.0.0.1:3000) to see the Mindspire University heading. Keep the terminal running while you work. Edit `src/app/page.tsx` to see the page update. Press **Ctrl+C** to stop the server.
+Set up PostgreSQL as described below, then run `npm.cmd run dev`. Open [127.0.0.1:3000](http://127.0.0.1:3000) to see the university name and published headline. Keep the terminal running while you work. Press **Ctrl+C** to stop the server.
+
+## Database setup
+
+Install PostgreSQL 18 with the server running locally on port 5432. Keep the administrator password you chose during installation.
+
+```powershell
+npm.cmd run db:setup
+npm.cmd run db:migrate
+npm.cmd run db:seed
+npm.cmd run db:status
+```
+
+The setup command prompts privately for the `postgres` password. It creates two databases, `mindspire_dev` and `mindspire_test`, each owned by its own account with permission to manage only that database. It generates account passwords and saves the connection URLs in the ignored `.env` file. The administrator password is used only for this setup session.
+
+Setup can be rerun with the same configuration. It verifies existing accounts and permissions first. A valid setup completes without another administrator prompt. It preserves account passwords, existing databases and application data. If a name already belongs to an unrelated account, setup stops so you can resolve the conflict. The committed `.env.example` documents the two connection variables for manual configuration.
+
+`db:migrate` applies committed migrations without resetting development data. `db:status` checks the initial site record through Prisma. While the app is running, [127.0.0.1:3000/api/health](http://127.0.0.1:3000/api/health) returns `{"status":"ok"}` when that query succeeds.
+
+Keep generated Prisma files and local uploads outside commits. The development command generates Prisma Client before starting Next.js. After a schema change, apply migrations and regenerate the client with `npm.cmd run db:generate`. If a running development server reports an unknown Prisma field, stop it with Ctrl+C and run `npm.cmd run dev` again.
+
+## Homepage data
+
+`db:seed` creates two fictional homepage revisions on first use. Revision 1 is published with the headline “How did you arrive at that conclusion?” Revision 2 is a separate draft with “How did you reach that conclusion?”
+
+The site stores a reference to its live revision. The public page reads that published revision on each request. A newer draft is kept private. Repeating `db:seed` preserves existing names, revisions, edits and the live reference.
+
+After restarting the server, reload the homepage in a private browser window to check persistence. Edit `src/app/page.tsx` or `src/components/homepage-heading.tsx` to adjust the layout.
+
+## Staff access
+
+After applying migrations, provision the two local staff accounts.
+
+```powershell
+npm.cmd run staff:setup
+```
+
+Setup generates an authentication secret in `.env` and two distinct passwords in the ignored `.env.staff` file. Open that file privately for the sign-in details. Keep the original file for later setup runs, which verify the existing accounts and preserve their passwords.
+
+The initial editor address is `editor@mindspire.example`, and the reviewer and publisher address is `reviewer@mindspire.example`. Use the current values in `.env.staff` to sign in. The database permits one account per role. Passwords are hashed by Better Auth. Editing `.env.staff` alone does not change an existing database account; setup checks that the saved credentials still match.
+
+Start the app and open [127.0.0.1:3000/staff/sign-in](http://127.0.0.1:3000/staff/sign-in). Use the same loopback address configured by `BETTER_AUTH_URL`. The editor lands at `/staff/editor` with saved homepage drafts. The reviewer and publisher lands at `/staff/reviewer` with review and release lists. Both dashboards show the current live homepage. Sign out revokes that session. Sessions expire after eight hours.
+
+Desktop navigation uses a sidebar. On smaller screens, Menu opens a drawer with the account, navigation, View live site and Sign out. Close or Escape dismisses it and returns focus to Menu. Dashboard and the editor's Homepage links are available. Submitted homepage revisions appear on both dashboards with a private preview link. Dedicated review, release, announcement, inbox and history screens are pending, and their menu items are disabled.
+
+Each staff page checks its session and permissions on the server before reading private content. Visiting the other role's dashboard returns the account to its own dashboard. Permission rules reserve editing for the editor and release decisions for the reviewer. Only the editor is granted access to private inquiries and restoration of a revision as a draft.
+
+Registration is disabled. State-changing authentication requests require the configured origin. Sign-in is limited to ten attempts per minute in database storage. Requests to this local app share a limit, and client-supplied proxy headers are ignored. After reaching the limit, wait a minute before trying again.
+
+## Edit the headline
+
+After applying migrations, stop a running development server with Ctrl+C and start it again with `npm.cmd run dev`. Sign in as editor and choose Homepage, or open [127.0.0.1:3000/staff/homepage](http://127.0.0.1:3000/staff/homepage). The current draft opens with its revision, saved version and time. The live homepage is shown separately below it.
+
+Change the headline and choose Save draft. Leading and trailing spaces are trimmed; internal spaces and accented text are preserved. The saved headline must contain 1–100 characters. Empty or overlong input stays in the form with an error. Saving updates the draft and its version in PostgreSQL. Refreshing or restarting the app retains the saved headline. The public page continues showing the published revision.
+
+To check conflicts, open the editor in two tabs. Save a change in the first, then try saving different text in the second. The second tab keeps its input and compares it with the latest saved headline. Keep my edit prepares the local text for another explicit Save draft. Use saved headline replaces the local text without writing. A further change from another tab triggers another comparison. Failed requests preserve the typed text.
+
+Only the editor can load or save this form. The server checks the session and role, requires the configured origin and a bounded JSON request, and compares the current draft ID and version inside a transaction. Published, submitted and older draft revisions cannot be edited through this endpoint. Private draft responses are marked `private, no-store`.
+
+## Preview and submit
+
+Save the headline before choosing Preview. Unsaved changes and unresolved conflicts disable that link. Preview opens the exact saved revision and version, with its ID and saved time alongside the live revision. Switch between Saved and Live to compare them. Desktop and Mobile use a protected iframe with the same homepage component as the public page, at 1280 px and 390 px viewport widths.
+
+Both staff roles can open a private preview. A visitor or signed-out session is sent to sign-in, including when requesting the iframe URL directly. Private preview API responses are marked `private, no-store`, and preview pages render on each request with no indexing. A preview link whose saved version has changed shows Preview unavailable; reopen the editor to get its current link.
+
+As editor, choose Submit for review and inspect the confirmation. Cancel or Escape leaves the draft unchanged. Confirming sends only its saved revision ID and version. The server checks the current revision again, changes it to In review and records the staff account, name and time in one transaction. The content version and saved timestamp stay unchanged. A stale confirmation is rejected. Repeating the exact submission verifies the existing event and creates no duplicate.
+
+The submitted revision is locked. The editor's Homepage screen and both dashboards show its status and a private preview link. Server checks and a PostgreSQL trigger protect its content from edits or reopening as a draft. The public page still shows the published revision. Review, return, approval and publication are pending features.
 
 ## Verify
 
@@ -28,12 +94,19 @@ Run the checks from the repository root.
 ```powershell
 npm.cmd run check
 npm.cmd run test:unit
+npm.cmd run test:integration
 npm.cmd run test:e2e
 ```
 
 `npm.cmd run check` runs lint, TypeScript checks and a production build. Unit tests live in `tests/unit`. Use `npm.cmd run test:unit:watch` to rerun them while editing.
 
-Browser tests live in `tests/e2e`. They build and start a production server on port 3100, run Chromium at desktop and mobile sizes, then stop that server. Keep port 3100 available. The default run is headless. To watch the browser, run the following command.
+Integration tests live in `tests/integration` and use the installed PostgreSQL service. `npm.cmd run test:integration` verifies the configured development and test identities, then applies migrations to `mindspire_test`. A missing, unknown or development target stops the command before migrations. The test writes a fictional record, verifies it is absent from development and checks that test credentials cannot connect to development. Its record is removed afterward. Existing database records are preserved between runs.
+
+Homepage integration tests cover published-content selection, private revision exclusion, preservation of edits during reseeding, simultaneous seed runs and references between sites. Draft checks cover persistence through a fresh connection, competing saves, stale IDs, validation, forbidden writes and transaction rollback. Submission checks cover exact versions, competing saves and submissions, one event per revision, trusted actor data, database immutability and rollback after failed audit writes. Staff checks cover the permission matrix, private work lists, unchanged content after denied operations, and expired or revoked sessions.
+
+Browser tests live in `tests/e2e`. They verify the dedicated `mindspire_test` database, apply migrations, seed fictional content and create two separate test accounts before building and starting a production server on port 3100. Development content and staff credentials are preserved. Keep port 3100 available. Run database and browser checks sequentially because they share the isolated test database.
+
+Browser account credentials are generated in the ignored `.env.browser` file and preserved between runs. The test server uses `MINDSPIRE_BROWSER_TESTS=1`, which requires the local test database, and `BETTER_AUTH_URL=http://127.0.0.1:3100`. Normal app startup requires the development database. The tests cover published content, editor and reviewer navigation, restricted routes, menu keyboard behavior, sign-out, headline saves, private drafts, two-tab conflicts, preview sizes, confirmation, stale submissions and a retry after losing a successful submission response. Submission tests create and remove their own revision and events. The default run is headless. To watch Chromium, run the following command.
 
 ```powershell
 npm.cmd run test:e2e -- --headed

@@ -1,0 +1,52 @@
+import { expect, test } from "vitest";
+import { canPerform } from "@/features/auth/permissions";
+import { staffHome, staffNavigation } from "@/features/staff/navigation";
+
+test.each([
+  ["workspace", "read", true, true],
+  ["editorDashboard", "read", true, false],
+  ["reviewerDashboard", "read", false, true],
+  ["homepage", "edit", true, false],
+  ["homepage", "preview", true, true],
+  ["homepage", "submit", true, false],
+  ["reviews", "read", false, true],
+  ["reviews", "requestChanges", false, true],
+  ["reviews", "approve", false, true],
+  ["publishing", "publish", false, true],
+  ["announcements", "edit", true, false],
+  ["announcements", "submit", true, false],
+  ["announcements", "approve", false, true],
+  ["announcements", "publish", false, true],
+  ["announcements", "withdraw", false, true],
+  ["inquiries", "read", true, false],
+  ["inquiries", "handle", true, false],
+  ["history", "read", true, true],
+  ["history", "restore", true, false],
+] as const)("%s / %s respects the two-account release policy", (resource, action, editor, reviewer) => {
+  expect(canPerform("EDITOR", resource, action)).toBe(editor);
+  expect(canPerform("REVIEWER", resource, action)).toBe(reviewer);
+  expect(canPerform(undefined, resource, action)).toBe(false);
+});
+
+test("unrecognized roles, resources and operations have no grants", () => {
+  for (const role of [undefined, null, "", "VISITOR", "ADMIN", "editor"]) {
+    expect(canPerform(role, "workspace", "read")).toBe(false);
+  }
+  for (const role of ["EDITOR", "REVIEWER"]) {
+    expect(canPerform(role, "users", "edit")).toBe(false);
+    expect(canPerform(role, "homepage", "delete")).toBe(false);
+    expect(canPerform(role, "toString", "read")).toBe(false);
+    expect(canPerform(role, "workspace", "constructor")).toBe(false);
+  }
+});
+
+test("each role has its own landing page and only permitted menu destinations", () => {
+  expect(staffHome("EDITOR")).toBe("/staff/editor");
+  expect(staffHome("REVIEWER")).toBe("/staff/reviewer");
+  const editor = staffNavigation("EDITOR");
+  const reviewer = staffNavigation("REVIEWER");
+  expect(editor.map(item => item.label)).toEqual(["Dashboard", "Homepage", "Announcements", "Inbox", "History"]);
+  expect(reviewer.map(item => item.label)).toEqual(["Dashboard", "Review queue", "Approved releases", "Announcements", "History"]);
+  expect(editor[0].href).toBe(staffHome("EDITOR"));
+  expect(reviewer[0].href).toBe(staffHome("REVIEWER"));
+});

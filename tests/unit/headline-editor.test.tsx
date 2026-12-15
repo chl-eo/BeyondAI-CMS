@@ -1,0 +1,101 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+import { HeadlineEditor } from "@/components/staff/headline-editor";
+import type { HeadlineDraft } from "@/features/homepage/draft";
+
+const draft: HeadlineDraft = {
+  id: "00000000-0000-4000-8000-000000000001", number: 2, version: 1,
+  headline: "The saved headline", updatedAt: "2026-12-16T02:00:00.000Z",
+};
+afterEach(() => vi.restoreAllMocks());
+
+test("invalid headlines stay in the form and are never submitted", () => {
+  const fetch = vi.spyOn(globalThis, "fetch");
+  render(<HeadlineEditor initialDraft={draft} />);
+  const field = screen.getByLabelText("Headline");
+  expect(screen.getByRole("button", { name: "Save draft" })).toBeDisabled();
+  fireEvent.change(field, { target: { value: " " } });
+  fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("Enter a headline.");
+  expect(field).toHaveFocus();
+  fireEvent.change(field, { target: { value: "a".repeat(101) } });
+  fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("100 characters");
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test("a successful save uses the returned trimmed text and new version", async () => {
+  const saved = { ...draft, version: 2, headline: "A new headline" };
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ draft: saved }));
+  render(<HeadlineEditor initialDraft={draft} />);
+  fireEvent.change(screen.getByLabelText("Headline"), { target: { value: "  A new headline  " } });
+  expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+  await waitFor(() => expect(screen.getByLabelText("Headline")).toHaveValue(saved.headline));
+  expect(screen.getByText("Revision 2 · Version 2")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Save draft" })).toBeDisabled();
+  const request = fetch.mock.calls[0][1];
+  expect(JSON.parse(String(request?.body))).toEqual({ revisionId: draft.id, version: 1, headline: "  A new headline  " });
+});
+
+test("a conflict keeps the input and waits for an explicit choice before another save", async () => {
+  const latest = { ...draft, version: 2, headline: "Saved in another tab" };
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ draft: latest }, { status: 409 }));
+  render(<HeadlineEditor initialDraft={draft} />);
+  fireEvent.change(screen.getByLabelText("Headline"), { target: { value: "My unsaved edit" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+  await screen.findByRole("region", { name: "Draft conflict" });
+  expect(screen.getByLabelText("Headline")).toHaveValue("My unsaved edit");
+  expect(screen.getByText(latest.headline)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Save draft" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Keep my edit" }));
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("button", { name: "Save draft" })).toBeEnabled();
+  fetch.mockResolvedValue(Response.json({ draft: { ...latest, version: 3, headline: "My unsaved edit" } }));
+  fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+  await waitFor(() => expect(screen.getByText("Revision 2 · Version 3")).toBeInTheDocument());
+  expect(JSON.parse(String(fetch.mock.calls[1][1]?.body)).version).toBe(2);
+});
+
+test("choosing the saved headline replaces the local text without writing", async () => {
+  const latest = { ...draft, version: 2, headline: "Latest saved value" };
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ draft: latest }, { status: 409 }));
+  render(<HeadlineEditor initialDraft={draft} />);
+  fireEvent.change(screen.getByLabelText("Headline"), { target: { value: "Local text" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Use saved headline" }));
+  expect(screen.getByLabelText("Headline")).toHaveValue(latest.headline);
+  expect(screen.getByRole("button", { name: "Save draft" })).toBeDisabled();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test.each([401, 403, 500])("a failed save (%s) preserves the local text", async status => {
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({}, { status }));
+  render(<HeadlineEditor initialDraft={draft} />);
+  fireEvent.change(screen.getByLabelText("Headline"), { target: { value: "Keep this text" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Save draft" })).toBeEnabled());
+  expect(screen.getByLabelText("Headline")).toHaveValue("Keep this text");
+  expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+  if (status === 401) expect(screen.getByRole("link", { name: "Sign in in a new tab" })).toHaveAttribute("target", "_blank");
+});
+
+test("typing and duplicate submission are blocked until the save finishes", async () => {
+  let finish!: (response: Response) => void;
+  vi.spyOn(globalThis, "fetch").mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  render(<HeadlineEditor initialDraft={draft} />);
+  fireEvent.change(screen.getByLabelText("Headline"), { target: { value: "Pending headline" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+  expect(screen.getByLabelText("Headline")).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+  await act(async () => finish(Response.json({ draft: { ...draft, version: 2, headline: "Pending headline" } })));
+  expect(screen.getByLabelText("Headline")).toBeEnabled();
+});
+
+test("preview opens only the saved version and is disabled for unsaved text", () => {
+  render(<HeadlineEditor initialDraft={draft} />);
+  expect(screen.getByRole("link", { name: "Preview" })).toHaveAttribute("href", `/staff/homepage/preview/${draft.id}?version=1`);
+  fireEvent.change(screen.getByLabelText("Headline"), { target: { value: "Not saved yet" } });
+  expect(screen.queryByRole("link", { name: "Preview" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Preview" })).toBeDisabled();
+});

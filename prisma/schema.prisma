@@ -1,0 +1,131 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Site {
+  id                String             @id
+  name              String
+  liveRevisionId    String?
+  liveRevision      HomepageRevision?  @relation("LiveHomepage", fields: [id, liveRevisionId], references: [siteId, id], onDelete: NoAction, onUpdate: NoAction)
+  homepageRevisions HomepageRevision[] @relation("HomepageHistory")
+
+  @@unique([id, liveRevisionId])
+}
+
+enum HomepageRevisionStatus {
+  DRAFT
+  IN_REVIEW
+  PUBLISHED
+}
+
+model HomepageRevision {
+  id        String                 @id @default(uuid())
+  siteId    String
+  number    Int
+  status    HomepageRevisionStatus @default(DRAFT)
+  headline  String
+  version   Int                    @default(1)
+  createdAt DateTime               @default(now())
+  updatedAt DateTime               @default(now()) @updatedAt
+  site      Site                   @relation("HomepageHistory", fields: [siteId], references: [id], onDelete: Cascade)
+  liveFor   Site?                  @relation("LiveHomepage")
+  events    HomepageEvent[]
+
+  @@unique([siteId, id])
+  @@unique([siteId, number])
+}
+
+enum HomepageEventKind {
+  SUBMITTED
+}
+
+model HomepageEvent {
+  id              String            @id @default(uuid())
+  revisionId      String
+  revisionVersion Int
+  kind            HomepageEventKind
+  actorId         String?
+  actorName       String
+  createdAt       DateTime          @default(now())
+  revision        HomepageRevision  @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+  actor           User?             @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@unique([revisionId, kind])
+  @@index([actorId])
+}
+
+enum StaffRole {
+  EDITOR
+  REVIEWER
+}
+
+model User {
+  id             String          @id
+  name           String
+  email          String          @unique
+  emailVerified  Boolean         @default(false)
+  image          String?
+  role           StaffRole       @unique
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  sessions       Session[]
+  accounts       Account[]
+  homepageEvents HomepageEvent[]
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+}
+
+model RateLimit {
+  id          String @id
+  key         String @unique
+  count       Int
+  lastRequest BigInt
+}
