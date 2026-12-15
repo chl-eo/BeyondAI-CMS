@@ -7,7 +7,7 @@ import tseslint from "typescript-eslint";
 export default defineConfig([
   js.configs.recommended,
   {
-    files: ["**/*.{ts,tsx}"],
+    files: ["**/*.{ts,tsx,mts}"],
     extends: [
       tseslint.configs.recommended,
       next.configs["core-web-vitals"],
