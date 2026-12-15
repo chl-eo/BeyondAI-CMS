@@ -20,28 +20,45 @@ model Site {
 enum HomepageRevisionStatus {
   DRAFT
   IN_REVIEW
+  CHANGES_REQUESTED
+  APPROVED
   PUBLISHED
+  REPLACED
 }
 
 model HomepageRevision {
-  id        String                 @id @default(uuid())
-  siteId    String
-  number    Int
-  status    HomepageRevisionStatus @default(DRAFT)
-  headline  String
-  version   Int                    @default(1)
-  createdAt DateTime               @default(now())
-  updatedAt DateTime               @default(now()) @updatedAt
-  site      Site                   @relation("HomepageHistory", fields: [siteId], references: [id], onDelete: Cascade)
-  liveFor   Site?                  @relation("LiveHomepage")
-  events    HomepageEvent[]
+  id                     String                 @id @default(uuid())
+  siteId                 String
+  number                 Int
+  status                 HomepageRevisionStatus @default(DRAFT)
+  headline               String
+  content                Json?
+  version                Int                    @default(1)
+  baseRevisionId         String?
+  restoredFromRevisionId String?
+  createdAt              DateTime               @default(now())
+  updatedAt              DateTime               @default(now()) @updatedAt
+  site                   Site                   @relation("HomepageHistory", fields: [siteId], references: [id], onDelete: Cascade)
+  liveFor                Site?                  @relation("LiveHomepage")
+  baseRevision           HomepageRevision?      @relation("RevisionBase", fields: [baseRevisionId], references: [id], onDelete: SetNull)
+  derivedRevisions       HomepageRevision[]     @relation("RevisionBase")
+  restoredFrom           HomepageRevision?      @relation("RevisionRestore", fields: [restoredFromRevisionId], references: [id], onDelete: SetNull)
+  restoredRevisions      HomepageRevision[]     @relation("RevisionRestore")
+  events                 HomepageEvent[]
 
   @@unique([siteId, id])
   @@unique([siteId, number])
+  @@index([baseRevisionId])
+  @@index([restoredFromRevisionId])
 }
 
 enum HomepageEventKind {
   SUBMITTED
+  CHANGES_REQUESTED
+  APPROVED
+  PUBLISHED
+  RESTORED
+  REPLACED
 }
 
 model HomepageEvent {
@@ -51,6 +68,8 @@ model HomepageEvent {
   kind            HomepageEventKind
   actorId         String?
   actorName       String
+  note            String?
+  operationId     String?           @unique
   createdAt       DateTime          @default(now())
   revision        HomepageRevision  @relation(fields: [revisionId], references: [id], onDelete: Cascade)
   actor           User?             @relation(fields: [actorId], references: [id], onDelete: SetNull)

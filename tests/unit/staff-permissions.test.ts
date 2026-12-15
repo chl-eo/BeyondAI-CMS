@@ -12,6 +12,7 @@ test.each([
   ["reviews", "read", false, true],
   ["reviews", "requestChanges", false, true],
   ["reviews", "approve", false, true],
+  ["publishing", "read", false, true],
   ["publishing", "publish", false, true],
   ["announcements", "edit", true, false],
   ["announcements", "submit", true, false],
@@ -45,8 +46,18 @@ test("each role has its own landing page and only permitted menu destinations", 
   expect(staffHome("REVIEWER")).toBe("/staff/reviewer");
   const editor = staffNavigation("EDITOR");
   const reviewer = staffNavigation("REVIEWER");
-  expect(editor.map(item => item.label)).toEqual(["Dashboard", "Homepage", "Announcements", "Inbox", "History"]);
-  expect(reviewer.map(item => item.label)).toEqual(["Dashboard", "Review queue", "Approved releases", "Announcements", "History"]);
-  expect(editor[0].href).toBe(staffHome("EDITOR"));
-  expect(reviewer[0].href).toBe(staffHome("REVIEWER"));
+  expect(editor).toEqual([
+    { label: "Dashboard", href: "/staff/editor" },
+    { label: "Homepage", href: "/staff/homepage" },
+    { label: "Announcements", href: null },
+    { label: "Inbox", href: null },
+    { label: "History", href: "/staff/history" },
+  ]);
+  expect(reviewer).toEqual([
+    { label: "Dashboard", href: "/staff/reviewer" },
+    { label: "Review queue", href: "/staff/reviews" },
+    { label: "Approved releases", href: "/staff/releases" },
+    { label: "Announcements", href: null },
+    { label: "History", href: "/staff/history" },
+  ]);
 });

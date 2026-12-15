@@ -1,12 +1,42 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { HomepagePreviewScreen } from "@/components/staff/homepage-preview";
+import { DEFAULT_HOMEPAGE_CONTENT } from "@/features/homepage/content";
 import type { HomepagePreview } from "@/server/homepage/preview";
 
 const preview: HomepagePreview = {
-  name: "Mindspire University", canSubmit: true,
-  revision: { id: "00000000-0000-4000-8000-000000000002", number: 2, version: 3, headline: "A saved proposal", status: "DRAFT", savedAt: "2026-12-16T02:00:00.000Z", submission: null },
-  live: { id: "00000000-0000-4000-8000-000000000001", number: 1, version: 1, headline: "The live headline", status: "PUBLISHED", savedAt: "2026-12-15T02:00:00.000Z", submission: null },
+  name: "Mindspire University",
+  canSubmit: true,
+  revision: {
+    id: "00000000-0000-4000-8000-000000000002",
+    number: 2,
+    version: 3,
+    headline: "A saved proposal",
+    content: { ...DEFAULT_HOMEPAGE_CONTENT, headline: "A saved proposal" },
+    status: "DRAFT",
+    baseRevisionId: "00000000-0000-4000-8000-000000000001",
+    restoredFromNumber: null,
+    savedAt: "2026-12-16T02:00:00.000Z",
+    submission: null,
+    feedback: null,
+    approval: null,
+    publication: null,
+  },
+  live: {
+    id: "00000000-0000-4000-8000-000000000001",
+    number: 1,
+    version: 1,
+    headline: "The live headline",
+    content: { ...DEFAULT_HOMEPAGE_CONTENT, headline: "The live headline" },
+    status: "PUBLISHED",
+    baseRevisionId: null,
+    restoredFromNumber: null,
+    savedAt: "2026-12-15T02:00:00.000Z",
+    submission: null,
+    feedback: null,
+    approval: null,
+    publication: null,
+  },
 };
 
 beforeAll(() => {

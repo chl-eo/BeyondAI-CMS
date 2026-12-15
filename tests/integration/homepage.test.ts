@@ -33,7 +33,7 @@ test("a newer draft does not replace the published headline", async () => {
   });
 
   expect(revisions.map(revision => revision.status)).toEqual(["PUBLISHED", "DRAFT"]);
-  expect(await readPublishedHomepage(database, siteId)).toEqual({
+  expect(await readPublishedHomepage(database, siteId)).toMatchObject({
     name: "Mindspire University",
     headline: revisions[0].headline,
   });

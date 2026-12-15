@@ -1,10 +1,26 @@
 import { expect, test } from "vitest";
-import { parsePreviewVersion, submissionTransition, validateSubmission } from "@/features/homepage/revision";
+import {
+  eventKindLabel,
+  parsePreviewVersion,
+  publishTransition,
+  reviewTransition,
+  revisionStatusLabel,
+  submissionTransition,
+  validatePublishDecision,
+  validateRestoreDecision,
+  validateReviewDecision,
+  validateReviewReason,
+  validateStartDraftDecision,
+  validateSubmission,
+} from "@/features/homepage/revision";
 
-const command = { revisionId: "00000000-0000-4000-8000-000000000001", version: 2, confirmed: true };
+const revId = "00000000-0000-4000-8000-000000000001";
+const liveId = "00000000-0000-4000-8000-000000000002";
+const opId = "00000000-0000-4000-8000-000000000003";
+const command = { revisionId: revId, version: 2, confirmed: true };
 
 test("submission requires an explicit confirmation and only a saved revision reference", () => {
-  expect(validateSubmission(command)).toEqual({ revisionId: command.revisionId, version: 2 });
+  expect(validateSubmission(command)).toEqual({ revisionId: revId, version: 2 });
   for (const value of [null, [], {}, { ...command, confirmed: false }, { ...command, confirmed: undefined },
     { ...command, version: 0 }, { ...command, version: "2" }, { ...command, revisionId: "other" },
     { ...command, actorId: "another-person" }, { ...command, headline: "Unseen text" }, { ...command, siteId: "other" }]) {
@@ -24,7 +40,91 @@ test("preview versions identify one saved version", () => {
 test("only a draft enters review and repeating an in-review transition is idempotent", () => {
   expect(submissionTransition("DRAFT")).toBe("submit");
   expect(submissionTransition("IN_REVIEW")).toBe("alreadySubmitted");
-  for (const status of ["PUBLISHED", "APPROVED", "withdrawn", null, undefined]) {
+  for (const status of ["PUBLISHED", "APPROVED", "CHANGES_REQUESTED", "REPLACED", null, undefined]) {
     expect(submissionTransition(status)).toBe("blocked");
   }
+});
+
+test("review transitions allow approve or requestChanges only from IN_REVIEW with idempotent repeats", () => {
+  expect(reviewTransition("IN_REVIEW", "approve")).toBe("approve");
+  expect(reviewTransition("IN_REVIEW", "requestChanges")).toBe("requestChanges");
+  expect(reviewTransition("APPROVED", "approve")).toBe("alreadyApproved");
+  expect(reviewTransition("CHANGES_REQUESTED", "requestChanges")).toBe("alreadyReturned");
+  expect(reviewTransition("APPROVED", "requestChanges")).toBe("blocked");
+  expect(reviewTransition("CHANGES_REQUESTED", "approve")).toBe("blocked");
+  for (const status of ["DRAFT", "PUBLISHED", "REPLACED", null]) {
+    expect(reviewTransition(status, "approve")).toBe("blocked");
+    expect(reviewTransition(status, "requestChanges")).toBe("blocked");
+  }
+});
+
+test("requestChanges requires a non-empty bounded reason and approval forbids extra fields", () => {
+  expect(validateReviewReason("  Clarify the admissions timeline.  ")).toEqual({ valid: true, reason: "Clarify the admissions timeline." });
+  expect(validateReviewReason("   ").valid).toBe(false);
+  expect(validateReviewReason("a".repeat(1001)).valid).toBe(false);
+  expect(validateReviewReason("Line 1\nLine 2").valid).toBe(true);
+  expect(validateReviewReason("Bad\u0007bell").valid).toBe(false);
+
+  expect(validateReviewDecision({
+    revisionId: revId, version: 2, expectedLiveRevisionId: liveId, decision: "approve", confirmed: true,
+  })).toEqual({
+    valid: true,
+    input: { revisionId: revId, version: 2, expectedLiveRevisionId: liveId, decision: "approve", reason: null },
+  });
+
+  expect(validateReviewDecision({
+    revisionId: revId, version: 2, expectedLiveRevisionId: null, decision: "requestChanges", reason: "  Add more detail. ", confirmed: true,
+  })).toEqual({
+    valid: true,
+    input: { revisionId: revId, version: 2, expectedLiveRevisionId: null, decision: "requestChanges", reason: "Add more detail." },
+  });
+
+  expect(validateReviewDecision({
+    revisionId: revId, version: 2, expectedLiveRevisionId: liveId, decision: "requestChanges", reason: "   ", confirmed: true,
+  })).toMatchObject({ valid: false, field: "reason" });
+
+  expect(validateReviewDecision({
+    revisionId: revId, version: 2, expectedLiveRevisionId: liveId, decision: "approve", reason: "Not allowed", confirmed: true,
+  }).valid).toBe(false);
+});
+
+test("publish transitions require APPROVED and explicit operationId validation", () => {
+  expect(publishTransition("APPROVED")).toBe("publish");
+  expect(publishTransition("PUBLISHED")).toBe("alreadyPublished");
+  for (const status of ["DRAFT", "IN_REVIEW", "CHANGES_REQUESTED", "REPLACED", null]) {
+    expect(publishTransition(status)).toBe("blocked");
+  }
+
+  expect(validatePublishDecision({
+    revisionId: revId, version: 3, expectedLiveRevisionId: liveId, operationId: opId, confirmed: true,
+  })).toEqual({
+    revisionId: revId, version: 3, expectedLiveRevisionId: liveId, operationId: opId,
+  });
+
+  expect(validatePublishDecision({
+    revisionId: revId, version: 3, expectedLiveRevisionId: liveId, operationId: "not-a-uuid", confirmed: true,
+  })).toBeNull();
+  expect(validatePublishDecision({
+    revisionId: revId, version: 3, expectedLiveRevisionId: liveId, operationId: opId, confirmed: false,
+  })).toBeNull();
+});
+
+test("restore and start-draft validators require explicit confirmation and known fields", () => {
+  expect(validateRestoreDecision({ sourceRevisionId: revId, confirmed: true })).toEqual({ sourceRevisionId: revId });
+  expect(validateRestoreDecision({ sourceRevisionId: revId, confirmed: false })).toBeNull();
+  expect(validateRestoreDecision({ sourceRevisionId: "bad", confirmed: true })).toBeNull();
+  expect(validateRestoreDecision({ sourceRevisionId: revId, confirmed: true, extra: 1 })).toBeNull();
+
+  expect(validateStartDraftDecision({ confirmed: true })).toEqual({ replacePending: false });
+  expect(validateStartDraftDecision({ confirmed: true, replacePending: true })).toEqual({ replacePending: true });
+  expect(validateStartDraftDecision({ confirmed: false })).toBeNull();
+});
+
+test("status and event labels are human readable", () => {
+  expect(revisionStatusLabel("PUBLISHED", true)).toBe("Live");
+  expect(revisionStatusLabel("PUBLISHED", false)).toBe("Previously published");
+  expect(revisionStatusLabel("CHANGES_REQUESTED")).toBe("Changes requested");
+  expect(eventKindLabel("APPROVED")).toBe("Approved");
+  expect(eventKindLabel("PUBLISHED")).toBe("Published");
+  expect(eventKindLabel("RESTORED")).toBe("Restored as draft");
 });

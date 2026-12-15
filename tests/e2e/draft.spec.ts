@@ -64,7 +64,7 @@ test("headline drafts persist, stay private and recover from a competing tab", a
 
     await field.fill("My older tab still has a change");
     await page.getByRole("button", { name: "Save draft", exact: true }).click();
-    await page.getByRole("button", { name: "Use saved headline", exact: true }).click();
+    await page.getByRole("button", { name: "Use saved draft", exact: true }).click();
     await expect(field).toHaveValue(secondHeadline);
     await expect(page.getByRole("button", { name: "Save draft", exact: true })).toBeDisabled();
 

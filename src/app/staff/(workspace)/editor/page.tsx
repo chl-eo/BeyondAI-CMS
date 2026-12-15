@@ -1,18 +1,22 @@
 import Link from "next/link";
 import { DashboardHeader, DashboardSection, LiveHomepage } from "@/components/staff/dashboard";
+import { SubmittedRevision } from "@/components/staff/submitted-revision";
 import { staffRoleLabel } from "@/features/auth/roles";
 import { requireStaffPermission } from "@/server/auth/session";
 import { getDatabase } from "@/server/db";
-import { readHomepageDrafts, readLiveRevision } from "@/server/staff/dashboard";
 import { readCurrentHomepageRevision } from "@/server/homepage/preview";
-import { SubmittedRevision } from "@/components/staff/submitted-revision";
+import { readHomepageDrafts, readLiveRevision } from "@/server/staff/dashboard";
 
 export const dynamic = "force-dynamic";
 
 export default async function EditorDashboard() {
   const session = await requireStaffPermission("editorDashboard", "read");
   const database = getDatabase();
-  const [drafts, live, current] = await Promise.all([readHomepageDrafts(database), readLiveRevision(database), readCurrentHomepageRevision(database)]);
+  const [drafts, live, current] = await Promise.all([
+    readHomepageDrafts(database),
+    readLiveRevision(database),
+    readCurrentHomepageRevision(database),
+  ]);
 
   return (
     <>
@@ -38,7 +42,21 @@ export default async function EditorDashboard() {
           </ul>
         ) : <p className="border border-neutral-300 p-4 text-neutral-600">No homepage drafts.</p>}
       </DashboardSection>
-      {current?.status === "IN_REVIEW" && <DashboardSection title="Awaiting review"><SubmittedRevision revision={current} /></DashboardSection>}
+      {current?.status === "CHANGES_REQUESTED" && (
+        <DashboardSection title="Changes requested">
+          <SubmittedRevision revision={current} actionHref="/staff/homepage" actionLabel="Revise in homepage editor" />
+        </DashboardSection>
+      )}
+      {current?.status === "IN_REVIEW" && (
+        <DashboardSection title="Awaiting review">
+          <SubmittedRevision revision={current} />
+        </DashboardSection>
+      )}
+      {current?.status === "APPROVED" && (
+        <DashboardSection title="Approved for release">
+          <SubmittedRevision revision={current} actionHref="/staff/history" actionLabel="View history" />
+        </DashboardSection>
+      )}
       <LiveHomepage revision={live} />
       <p className="mt-4 text-sm text-neutral-600">Saving a draft keeps the live homepage unchanged.</p>
     </>

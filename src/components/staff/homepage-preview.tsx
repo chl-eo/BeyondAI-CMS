@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { diffHomepageContent } from "@/features/homepage/content";
+import { previewContentPath, revisionStatusLabel } from "@/features/homepage/revision";
 import type { HomepagePreview } from "@/server/homepage/preview";
-import { previewContentPath } from "@/features/homepage/revision";
 import type { SubmissionResult } from "@/server/homepage/submit";
+import { RevisionComparison } from "./revision-comparison";
 
 function savedTime(value: string) {
   return new Date(value).toLocaleString("en-SG", { timeZone: "Asia/Singapore", dateStyle: "medium", timeStyle: "short" }) + " SGT";
@@ -37,9 +39,10 @@ export function HomepagePreviewScreen({ preview, canSubmit, returnPath }: {
   const [needsSignIn, setNeedsSignIn] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const revision = preview.revision;
-  const inReview = revision.status === "IN_REVIEW" || Boolean(submission);
+  const inReview = revision.status === "IN_REVIEW" || Boolean(submission && revision.status === "DRAFT");
   const allowed = canSubmit && preview.canSubmit && !inReview && !stale;
   const shown = view === "live" ? preview.live : revision;
+  const diffs = diffHomepageContent(revision.content, preview.live?.content ?? null);
 
   useEffect(() => {
     if (!confirmOpen) return;
@@ -82,6 +85,12 @@ export function HomepagePreviewScreen({ preview, canSubmit, returnPath }: {
     } finally { setPending(false); }
   }
 
+  const bannerStatus = inReview
+    ? "In review · This revision is locked."
+    : revision.status === "DRAFT"
+      ? "Saved revision · Only staff can see this preview."
+      : `${revisionStatusLabel(revision.status, preview.live?.id === revision.id)} · Only staff can see this preview.`;
+
   return (
     <main className="min-w-0">
       <header className="flex flex-wrap items-center justify-between gap-4 bg-neutral-900 p-5 text-white">
@@ -102,9 +111,10 @@ export function HomepagePreviewScreen({ preview, canSubmit, returnPath }: {
 
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-neutral-300 bg-neutral-200 p-5">
         <div className="min-w-0 text-sm">
-          <p className="font-semibold">{inReview ? "In review · This revision is locked." : "Saved revision · Only staff can see this preview."}</p>
+          <p className="font-semibold">{bannerStatus}</p>
           <p className="mt-1">Visitors see {preview.live ? `Revision ${preview.live.number}` : "no published homepage"}. Submission keeps the public page unchanged.</p>
           {submission && <p className="mt-1">Submitted by {submission.actorName} · <time dateTime={submission.submittedAt}>{savedTime(submission.submittedAt)}</time></p>}
+          {revision.feedback && <p className="mt-1">Reviewer feedback ({revision.feedback.actorName}): {revision.feedback.reason}</p>}
         </div>
         {allowed && view === "revision" && (
           <button type="button" onClick={() => { setMessage(""); dialog.current?.showModal(); setConfirmOpen(true); }} className="bg-neutral-900 px-5 py-3 text-sm font-semibold text-white">Submit for review</button>
@@ -125,12 +135,24 @@ export function HomepagePreviewScreen({ preview, canSubmit, returnPath }: {
           </div>
         </dl>
         <HeadlineComparison preview={preview} />
+        {diffs.length > 0 && (
+          <details className="border border-neutral-300 p-4">
+            <summary className="cursor-pointer text-sm font-semibold">Compare all changed fields ({diffs.length})</summary>
+            <div className="mt-4">
+              <RevisionComparison
+                diffs={diffs}
+                liveLabel={preview.live ? `Live · Revision ${preview.live.number}` : "Live"}
+                proposedLabel={`Saved · Revision ${revision.number}`}
+              />
+            </div>
+          </details>
+        )}
       </div>
 
       <section aria-label="Page preview" className="min-w-0 overflow-x-auto bg-neutral-100 p-4">
         {shown && <iframe title="Homepage preview" referrerPolicy="same-origin"
           src={previewContentPath(shown)}
-          className={`mx-auto box-content h-[420px] border border-neutral-400 bg-white ${device === "mobile" ? "w-[390px]" : "w-[1280px]"}`} />}
+          className={`mx-auto box-content h-[680px] border border-neutral-400 bg-white ${device === "mobile" ? "w-[390px]" : "w-[1280px]"}`} />}
       </section>
 
       <dialog ref={dialog} aria-labelledby="submit-title" aria-describedby="submit-description"

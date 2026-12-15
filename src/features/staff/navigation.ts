@@ -7,6 +7,15 @@ export function staffHome(role: StaffRole) {
   return role === "EDITOR" ? "/staff/editor" : "/staff/reviewer";
 }
 
+const routeForLabel: Record<string, string | null> = {
+  Homepage: "/staff/homepage",
+  "Review queue": "/staff/reviews",
+  "Approved releases": "/staff/releases",
+  Announcements: null,
+  Inbox: null,
+  History: "/staff/history",
+};
+
 export function staffNavigation(role: StaffRole): NavigationItem[] {
   const candidates: { label: string; resource: Resource; action: string }[] = [
     { label: "Homepage", resource: "homepage", action: "edit" },
@@ -19,6 +28,6 @@ export function staffNavigation(role: StaffRole): NavigationItem[] {
   return [
     { label: "Dashboard", href: staffHome(role) },
     ...candidates.filter(item => canPerform(role, item.resource, item.action))
-      .map(item => ({ label: item.label, href: item.label === "Homepage" ? "/staff/homepage" : null })),
+      .map(item => ({ label: item.label, href: routeForLabel[item.label] ?? null })),
   ];
 }

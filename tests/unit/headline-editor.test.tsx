@@ -1,11 +1,16 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { HeadlineEditor } from "@/components/staff/headline-editor";
+import { DEFAULT_HOMEPAGE_CONTENT } from "@/features/homepage/content";
 import type { HeadlineDraft } from "@/features/homepage/draft";
 
 const draft: HeadlineDraft = {
-  id: "00000000-0000-4000-8000-000000000001", number: 2, version: 1,
-  headline: "The saved headline", updatedAt: "2026-12-16T02:00:00.000Z",
+  id: "00000000-0000-4000-8000-000000000001",
+  number: 2,
+  version: 1,
+  headline: "The saved headline",
+  content: { ...DEFAULT_HOMEPAGE_CONTENT, headline: "The saved headline" },
+  updatedAt: "2026-12-16T02:00:00.000Z",
 };
 afterEach(() => vi.restoreAllMocks());
 
@@ -25,7 +30,12 @@ test("invalid headlines stay in the form and are never submitted", () => {
 });
 
 test("a successful save uses the returned trimmed text and new version", async () => {
-  const saved = { ...draft, version: 2, headline: "A new headline" };
+  const saved = {
+    ...draft,
+    version: 2,
+    headline: "A new headline",
+    content: { ...draft.content, headline: "A new headline" },
+  };
   const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ draft: saved }));
   render(<HeadlineEditor initialDraft={draft} />);
   fireEvent.change(screen.getByLabelText("Headline"), { target: { value: "  A new headline  " } });
@@ -34,12 +44,20 @@ test("a successful save uses the returned trimmed text and new version", async (
   await waitFor(() => expect(screen.getByLabelText("Headline")).toHaveValue(saved.headline));
   expect(screen.getByText("Revision 2 · Version 2")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Save draft" })).toBeDisabled();
-  const request = fetch.mock.calls[0][1];
-  expect(JSON.parse(String(request?.body))).toEqual({ revisionId: draft.id, version: 1, headline: "  A new headline  " });
+  const payload = JSON.parse(String(fetch.mock.calls[0][1]?.body));
+  expect(payload.revisionId).toBe(draft.id);
+  expect(payload.version).toBe(1);
+  expect(payload.headline).toBe("  A new headline  ");
+  expect(payload.content.headline).toBe("  A new headline  ");
 });
 
 test("a conflict keeps the input and waits for an explicit choice before another save", async () => {
-  const latest = { ...draft, version: 2, headline: "Saved in another tab" };
+  const latest = {
+    ...draft,
+    version: 2,
+    headline: "Saved in another tab",
+    content: { ...draft.content, headline: "Saved in another tab" },
+  };
   const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ draft: latest }, { status: 409 }));
   render(<HeadlineEditor initialDraft={draft} />);
   fireEvent.change(screen.getByLabelText("Headline"), { target: { value: "My unsaved edit" } });
@@ -51,19 +69,26 @@ test("a conflict keeps the input and waits for an explicit choice before another
   fireEvent.click(screen.getByRole("button", { name: "Keep my edit" }));
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("button", { name: "Save draft" })).toBeEnabled();
-  fetch.mockResolvedValue(Response.json({ draft: { ...latest, version: 3, headline: "My unsaved edit" } }));
+  fetch.mockResolvedValue(Response.json({
+    draft: { ...latest, version: 3, headline: "My unsaved edit", content: { ...latest.content, headline: "My unsaved edit" } },
+  }));
   fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
   await waitFor(() => expect(screen.getByText("Revision 2 · Version 3")).toBeInTheDocument());
   expect(JSON.parse(String(fetch.mock.calls[1][1]?.body)).version).toBe(2);
 });
 
-test("choosing the saved headline replaces the local text without writing", async () => {
-  const latest = { ...draft, version: 2, headline: "Latest saved value" };
+test("choosing the saved draft replaces the local text without writing", async () => {
+  const latest = {
+    ...draft,
+    version: 2,
+    headline: "Latest saved value",
+    content: { ...draft.content, headline: "Latest saved value" },
+  };
   const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ draft: latest }, { status: 409 }));
   render(<HeadlineEditor initialDraft={draft} />);
   fireEvent.change(screen.getByLabelText("Headline"), { target: { value: "Local text" } });
   fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Use saved headline" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Use saved draft" }));
   expect(screen.getByLabelText("Headline")).toHaveValue(latest.headline);
   expect(screen.getByRole("button", { name: "Save draft" })).toBeDisabled();
   expect(fetch).toHaveBeenCalledTimes(1);
@@ -88,7 +113,9 @@ test("typing and duplicate submission are blocked until the save finishes", asyn
   fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
   expect(screen.getByLabelText("Headline")).toBeDisabled();
   expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
-  await act(async () => finish(Response.json({ draft: { ...draft, version: 2, headline: "Pending headline" } })));
+  await act(async () => finish(Response.json({
+    draft: { ...draft, version: 2, headline: "Pending headline", content: { ...draft.content, headline: "Pending headline" } },
+  })));
   expect(screen.getByLabelText("Headline")).toBeEnabled();
 });
 
@@ -98,4 +125,41 @@ test("preview opens only the saved version and is disabled for unsaved text", ()
   fireEvent.change(screen.getByLabelText("Headline"), { target: { value: "Not saved yet" } });
   expect(screen.queryByRole("link", { name: "Preview" })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Preview" })).toBeDisabled();
+});
+
+test("switching between all seven sections preserves unsaved edits and validates across sections", async () => {
+  const fetch = vi.spyOn(globalThis, "fetch");
+  render(<HeadlineEditor initialDraft={draft} />);
+
+  fireEvent.change(screen.getByLabelText("Headline"), { target: { value: "Updated opening headline" } });
+  fireEvent.click(screen.getByRole("button", { name: "Classroom" }));
+  fireEvent.change(screen.getByLabelText("Evidence"), { target: { value: "Updated bus passenger evidence" } });
+
+  // Switch via mobile picker to FAQ and edit a question
+  fireEvent.change(screen.getByLabelText("Section"), { target: { value: "faq" } });
+  fireEvent.change(screen.getByLabelText("First question"), { target: { value: " " } });
+
+  // Switch to Portfolio and try to save — should jump back to FAQ and show error
+  fireEvent.click(screen.getByRole("button", { name: "Portfolio" }));
+  fireEvent.change(screen.getByLabelText("First draft"), { target: { value: "Updated portfolio draft" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+
+  expect(screen.getByRole("heading", { level: 2, name: "FAQ" })).toBeInTheDocument();
+  expect(screen.getByRole("alert")).toHaveTextContent("FAQ: First question is required.");
+  expect(fetch).not.toHaveBeenCalled();
+
+  // Fix FAQ and confirm edits from Welcome, Classroom and Portfolio are all preserved in one save
+  fireEvent.change(screen.getByLabelText("First question"), { target: { value: "How is progress reviewed?" } });
+  const expectedContent = {
+    ...draft.content,
+    headline: "Updated opening headline",
+    evidence: "Updated bus passenger evidence",
+    portfolioFirst: "Updated portfolio draft",
+    faqQ1: "How is progress reviewed?",
+  };
+  fetch.mockResolvedValue(Response.json({ draft: { ...draft, version: 2, headline: expectedContent.headline, content: expectedContent } }));
+  fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+
+  await waitFor(() => expect(screen.getByText("Revision 2 · Version 2")).toBeInTheDocument());
+  expect(JSON.parse(String(fetch.mock.calls[0][1]?.body)).content).toEqual(expectedContent);
 });

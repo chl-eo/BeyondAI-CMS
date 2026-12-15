@@ -2,7 +2,7 @@ export const privateJson = (body: unknown, status = 200) => Response.json(body, 
   status, headers: { "Cache-Control": "private, no-store" },
 });
 
-export async function readJsonBody(request: Request) {
+export async function readJsonBody(request: Request, maxBytes = 4096) {
   const reader = request.body?.getReader();
   if (!reader) return { error: "invalid" as const };
   const chunks: Uint8Array[] = [];
@@ -12,7 +12,7 @@ export async function readJsonBody(request: Request) {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > 4096) {
+      if (size > maxBytes) {
         await reader.cancel();
         return { error: "tooLarge" as const };
       }

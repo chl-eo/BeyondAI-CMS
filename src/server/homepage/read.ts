@@ -1,12 +1,19 @@
 import type { PrismaClient } from "../../generated/prisma/client";
+import { normalizeHomepageContent, type HomepageContent } from "../../features/homepage/content";
 
-export async function readPublishedHomepage(database: PrismaClient, siteId = "main") {
+export type PublishedHomepage = {
+  name: string;
+  headline: string;
+  content: HomepageContent;
+};
+
+export async function readPublishedHomepage(database: PrismaClient, siteId = "main"): Promise<PublishedHomepage | null> {
   const site = await database.site.findUnique({
     where: { id: siteId },
     select: {
       name: true,
       liveRevision: {
-        select: { status: true, headline: true },
+        select: { status: true, headline: true, content: true },
       },
     },
   });
@@ -15,5 +22,6 @@ export async function readPublishedHomepage(database: PrismaClient, siteId = "ma
     return null;
   }
 
-  return { name: site.name, headline: site.liveRevision.headline };
+  const content = normalizeHomepageContent(site.liveRevision.headline, site.liveRevision.content);
+  return { name: site.name, headline: content.headline, content };
 }

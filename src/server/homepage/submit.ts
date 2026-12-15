@@ -1,6 +1,6 @@
 import type { Prisma, PrismaClient } from "../../generated/prisma/client";
+import { normalizeHomepageContent, validateHomepageContent } from "../../features/homepage/content";
 import { submissionTransition, validateSubmission } from "../../features/homepage/revision";
-import { validateHeadline } from "../../features/homepage/headline";
 
 type SubmissionDatabase = Pick<Prisma.TransactionClient, "site" | "homepageRevision" | "homepageEvent" | "$queryRaw">;
 export type SubmissionActor = { id: string; name: string };
@@ -15,6 +15,7 @@ export async function submitHomepageRevision(database: SubmissionDatabase, value
   const input = validateSubmission(value);
   if (!input) return { kind: "invalid", message: "Confirm the exact saved revision before submitting." };
   await database.$queryRaw`SELECT id FROM "Site" WHERE id = ${siteId} FOR UPDATE`;
+  const site = await database.site.findUnique({ where: { id: siteId }, select: { liveRevisionId: true } });
   const current = await database.homepageRevision.findFirst({
     where: { siteId }, orderBy: { number: "desc" },
     include: { liveFor: { select: { id: true } } },
@@ -29,10 +30,14 @@ export async function submitHomepageRevision(database: SubmissionDatabase, value
     if (!event || event.revisionVersion !== current.version) return { kind: "conflict", message: "The submission record could not be verified." };
     return { kind: "alreadySubmitted", revisionId: current.id, version: current.version, actorName: event.actorName, submittedAt: event.createdAt.toISOString() };
   }
-  if (!validateHeadline(current.headline).valid) return { kind: "invalid", message: "The saved headline is invalid. Correct it in the editor before submitting." };
+  const normalized = normalizeHomepageContent(current.headline, current.content);
+  const validation = validateHomepageContent(normalized);
+  if (!validation.valid) {
+    return { kind: "invalid", message: "The saved homepage content is invalid. Correct it in the editor before submitting." };
+  }
   const updated = await database.homepageRevision.updateMany({
     where: { id: current.id, siteId, status: "DRAFT", version: input.version, liveFor: null },
-    data: { status: "IN_REVIEW", updatedAt: current.updatedAt },
+    data: { status: "IN_REVIEW", baseRevisionId: site?.liveRevisionId ?? null, updatedAt: current.updatedAt },
   });
   if (updated.count !== 1) return { kind: "conflict", message: "The saved revision changed. Reopen preview before submitting." };
   const event = await database.homepageEvent.create({ data: {

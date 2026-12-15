@@ -1,6 +1,6 @@
 # Mindspire University
 
-Mindspire University website and staff CMS, built with Next.js, TypeScript, Tailwind CSS and PostgreSQL. Staff can save a homepage headline draft, preview it privately and submit the saved revision for review.
+Mindspire University website and staff CMS, built with Next.js, TypeScript, Tailwind CSS and PostgreSQL. Staff can edit all seven homepage sections as versioned drafts, preview them privately, submit for review, return or approve revisions, publish explicitly, and restore previous versions as new drafts.
 
 ## Run locally
 
@@ -55,31 +55,35 @@ The initial editor address is `editor@mindspire.example`, and the reviewer and p
 
 Start the app and open [127.0.0.1:3000/staff/sign-in](http://127.0.0.1:3000/staff/sign-in). Use the same loopback address configured by `BETTER_AUTH_URL`. The editor lands at `/staff/editor` with saved homepage drafts. The reviewer and publisher lands at `/staff/reviewer` with review and release lists. Both dashboards show the current live homepage. Sign out revokes that session. Sessions expire after eight hours.
 
-Desktop navigation uses a sidebar. On smaller screens, Menu opens a drawer with the account, navigation, View live site and Sign out. Close or Escape dismisses it and returns focus to Menu. Dashboard and the editor's Homepage links are available. Submitted homepage revisions appear on both dashboards with a private preview link. Dedicated review, release, announcement, inbox and history screens are pending, and their menu items are disabled.
+Desktop navigation uses a sidebar. On smaller screens, Menu opens a drawer with the account, navigation, View live site and Sign out. Close or Escape dismisses it and returns focus to Menu. Dashboard, Homepage (editor), Review queue and Approved releases (reviewer), and History (both roles) are active. Announcements and the inquiry inbox are pending, and their menu items remain disabled.
 
 Each staff page checks its session and permissions on the server before reading private content. Visiting the other role's dashboard returns the account to its own dashboard. Permission rules reserve editing for the editor and release decisions for the reviewer. Only the editor is granted access to private inquiries and restoration of a revision as a draft.
 
 Registration is disabled. State-changing authentication requests require the configured origin. Sign-in is limited to ten attempts per minute in database storage. Requests to this local app share a limit, and client-supplied proxy headers are ignored. After reaching the limit, wait a minute before trying again.
 
-## Edit the headline
+## Edit the homepage
 
-After applying migrations, stop a running development server with Ctrl+C and start it again with `npm.cmd run dev`. Sign in as editor and choose Homepage, or open [127.0.0.1:3000/staff/homepage](http://127.0.0.1:3000/staff/homepage). The current draft opens with its revision, saved version and time. The live homepage is shown separately below it.
+After applying migrations, stop a running development server with Ctrl+C and start it again with `npm.cmd run dev`. Sign in as editor and choose Homepage, or open [127.0.0.1:3000/staff/homepage](http://127.0.0.1:3000/staff/homepage). The current draft opens with its revision, saved version and time across seven grouped sections: **Welcome**, **Classroom**, **Programs**, **Campus life**, **Portfolio**, **Admissions** and **FAQ**. On desktop, switch sections from the left list; on smaller screens, use the Section selector. Unsaved edits stay intact while switching sections and save together as one snapshot. The live homepage is shown separately below it.
 
-Change the headline and choose Save draft. Leading and trailing spaces are trimmed; internal spaces and accented text are preserved. The saved headline must contain 1–100 characters. Empty or overlong input stays in the form with an error. Saving updates the draft and its version in PostgreSQL. Refreshing or restarting the app retains the saved headline. The public page continues showing the published revision.
+The headline must contain 1–100 trimmed characters. Welcome and Admissions buttons require a visible label and an allowlisted destination (`Programs` or `Admissions`). Invalid input stays in the form and focuses the failing section and field. Saving updates the draft and its version in PostgreSQL. Refreshing or restarting the app retains the saved draft while the public page continues showing the published revision.
 
-To check conflicts, open the editor in two tabs. Save a change in the first, then try saving different text in the second. The second tab keeps its input and compares it with the latest saved headline. Keep my edit prepares the local text for another explicit Save draft. Use saved headline replaces the local text without writing. A further change from another tab triggers another comparison. Failed requests preserve the typed text.
+To check conflicts, open the editor in two tabs. Save a change in the first, then try saving different text in the second. The second tab keeps its input and compares every differing field with the latest saved draft. Keep my edit prepares the local edits for another explicit Save draft. Use saved draft replaces local edits without writing. Failed requests preserve the typed text.
 
-Only the editor can load or save this form. The server checks the session and role, requires the configured origin and a bounded JSON request, and compares the current draft ID and version inside a transaction. Published, submitted and older draft revisions cannot be edited through this endpoint. Private draft responses are marked `private, no-store`.
+Only the editor can load or save this form. The server checks the session and role, requires the configured origin and a bounded JSON request, and compares the current draft ID and version inside a transaction. Published, submitted, approved, returned and replaced revisions cannot be edited through this endpoint. Private draft responses are marked `private, no-store`.
 
-## Preview and submit
+## Preview, review, release and history
 
-Save the headline before choosing Preview. Unsaved changes and unresolved conflicts disable that link. Preview opens the exact saved revision and version, with its ID and saved time alongside the live revision. Switch between Saved and Live to compare them. Desktop and Mobile use a protected iframe with the same homepage component as the public page, at 1280 px and 390 px viewport widths.
+Save the draft before choosing Preview. Unsaved changes and unresolved conflicts disable that link. Preview opens the exact saved revision and version, with its ID, saved time and field comparison alongside the live revision. Switch between Saved and Live to compare them. Desktop and Mobile use a protected iframe with the same homepage component as the public page, at 1280 px and 390 px viewport widths.
 
 Both staff roles can open a private preview. A visitor or signed-out session is sent to sign-in, including when requesting the iframe URL directly. Private preview API responses are marked `private, no-store`, and preview pages render on each request with no indexing. A preview link whose saved version has changed shows Preview unavailable; reopen the editor to get its current link.
 
-As editor, choose Submit for review and inspect the confirmation. Cancel or Escape leaves the draft unchanged. Confirming sends only its saved revision ID and version. The server checks the current revision again, changes it to In review and records the staff account, name and time in one transaction. The content version and saved timestamp stay unchanged. A stale confirmation is rejected. Repeating the exact submission verifies the existing event and creates no duplicate.
+As editor, choose Submit for review and inspect the confirmation. Cancel or Escape leaves the draft unchanged. Confirming sends only its saved revision ID and version. The server checks the current revision again, changes it to In review and records the staff account, name and time in one transaction. The submitted revision is locked and protected by server checks and a PostgreSQL trigger.
 
-The submitted revision is locked. The editor's Homepage screen and both dashboards show its status and a private preview link. Server checks and a PostgreSQL trigger protect its content from edits or reopening as a draft. The public page still shows the published revision. Review, return, approval and publication are pending features.
+As reviewer, open **Review queue** (`/staff/reviews`) to compare changed fields side by side on desktop (stacked on mobile) or open the full private preview. **Request changes** requires a written reason, leaves the live page unchanged and records the feedback so the editor can start a revised draft. **Approve revision** queues the revision in **Approved releases** (`/staff/releases`) while keeping the public page unchanged. Self-approval, missing reasons, stale bases and replaced submissions are rejected.
+
+From **Approved releases**, choose **Publish now** and confirm. The server rechecks the caller, approved revision ID, version, approval record and expected live revision in one transaction, updates the live pointer, records a distinct `PUBLISHED` event with a unique operation identifier for safe retries, and refreshes the public homepage. Starting a replacement draft while a revision is in review or approved marks the prior revision as Replaced and invalidates it.
+
+Both roles can open **History** (`/staff/history`) to view all homepage revisions, compare any prior version with the live homepage, and read the chronological editorial activity timeline. Only the editor can **Restore as draft**, which copies a prior revision into a brand-new draft with its own ID while leaving the live homepage and source revision untouched.
 
 ## Verify
 

@@ -17,5 +17,5 @@ export default async function PreviewContent({ params, searchParams }: {
   const { revisionId } = await params;
   const preview = await readHomepagePreview(getDatabase(), revisionId, parsePreviewVersion((await searchParams).version));
   if (!preview) notFound();
-  return <Homepage name={preview.name} headline={preview.revision.headline} />;
+  return <Homepage name={preview.name} headline={preview.revision.headline} content={preview.revision.content} isPreview />;
 }

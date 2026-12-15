@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, expect, test } from "vitest";
 import type { Prisma } from "../../src/generated/prisma/client";
 import { createDatabaseClient } from "../../src/server/database/client";
@@ -9,10 +9,13 @@ import { authorizeStaff } from "../../src/server/auth/authorize";
 import { handleStaffAuth } from "../../src/server/auth/handler";
 import { provisionStaff, type StaffCredential } from "../../src/server/auth/provision";
 import { readHomepageDrafts } from "../../src/server/staff/dashboard";
-import { readHeadlineDraft, saveHeadlineDraft } from "../../src/server/homepage/draft";
-import { handleHeadlineDraft } from "../../src/server/homepage/handler";
+import { readHeadlineDraft, saveHeadlineDraft, startNewHomepageDraft } from "../../src/server/homepage/draft";
+import { handleHeadlineDraft, handleStartDraft } from "../../src/server/homepage/handler";
+import { restoreHomepageRevision } from "../../src/server/homepage/history";
 import { readHomepagePreview } from "../../src/server/homepage/preview";
-import { handleHomepagePreview, handleHomepageSubmission } from "../../src/server/homepage/review-handler";
+import { publishHomepageRevision } from "../../src/server/homepage/publish";
+import { reviewHomepageRevision } from "../../src/server/homepage/review";
+import { handleHomepagePreview, handleHomepagePublish, handleHomepageRestore, handleHomepageReview, handleHomepageSubmission } from "../../src/server/homepage/review-handler";
 import { submitHomepageRevision } from "../../src/server/homepage/submit";
 
 const database = createDatabaseClient(getTestDatabaseUrl(process.env));
@@ -273,7 +276,7 @@ test("draft API enforces origins, bounded JSON, field validation and stale versi
     }
     expect((await api(JSON.stringify(input), origin, "text/plain")).status).toBe(415);
     expect((await api("{")).status).toBe(400);
-    expect((await api("x".repeat(4097))).status).toBe(413);
+    expect((await api("x".repeat(16385))).status).toBe(413);
     expect((await api(JSON.stringify({ ...input, headline: " " }))).status).toBe(400);
     expect((await api(JSON.stringify({ ...input, headline: "a".repeat(101) }))).status).toBe(400);
     expect((await api(JSON.stringify({ ...input, status: "PUBLISHED" }))).status).toBe(400);
@@ -351,5 +354,83 @@ test("submission rejects forged, malformed and stale requests and records one tr
     await transaction.session.updateMany({ data: { expiresAt: new Date(0) } });
     const response = await handleHomepagePreview(auth, new Request(origin + "/preview", { headers: { cookie: cookie(expired) } }), () => readHomepagePreview(transaction, input.revisionId, input.version, siteId));
     expect(response.status).toBe(401);
+  });
+});
+
+test("review, publish, restore and start-draft APIs enforce role boundaries, origins and private caching", async () => {
+  await withAuth(async (auth, transaction) => {
+    const { siteId, input } = await draftFixture(transaction);
+    const editorRes = await request(auth, "sign-in/email", { email: credentials[0].email, password: credentials[0].password });
+    const reviewerRes = await request(auth, "sign-in/email", { email: credentials[1].email, password: credentials[1].password });
+    const editorCookie = cookie(editorRes);
+    const reviewerCookie = cookie(reviewerRes);
+    const editorUser = await transaction.user.findUniqueOrThrow({ where: { role: "EDITOR" } });
+    const site = await transaction.site.findUniqueOrThrow({ where: { id: siteId }, select: { liveRevisionId: true } });
+
+    await submitHomepageRevision(transaction, { revisionId: input.revisionId, version: input.version, confirmed: true }, { id: editorUser.id, name: editorUser.name }, siteId);
+
+    const reviewStore = { decide: (body: unknown, actor: { id: string; name: string }) => reviewHomepageRevision(transaction, body, actor, siteId) };
+    const publishStore = { publish: (body: unknown, actor: { id: string; name: string }) => publishHomepageRevision(transaction, body, actor, siteId) };
+    const restoreStore = { restore: (body: unknown, actor: { id: string; name: string }) => restoreHomepageRevision(transaction, body, actor, siteId) };
+    const startStore = { start: (body: unknown, actor: { id: string; name: string }) => startNewHomepageDraft(transaction, body, actor, siteId) };
+
+    const reviewPayload = JSON.stringify({
+      revisionId: input.revisionId, version: input.version, expectedLiveRevisionId: site.liveRevisionId, decision: "approve", confirmed: true,
+    });
+    const publishPayload = JSON.stringify({
+      revisionId: input.revisionId, version: input.version, expectedLiveRevisionId: site.liveRevisionId, operationId: randomUUID(), confirmed: true,
+    });
+    const restorePayload = JSON.stringify({ sourceRevisionId: input.revisionId, confirmed: true });
+    const startPayload = JSON.stringify({ confirmed: true, replacePending: true });
+
+    expect((await handleHomepageReview(auth, new Request(origin + "/api/staff/homepage/review", {
+      method: "POST", headers: { origin, "content-type": "application/json" }, body: reviewPayload,
+    }), origin, reviewStore)).status).toBe(401);
+    expect((await handleHomepagePublish(auth, new Request(origin + "/api/staff/homepage/publish", {
+      method: "POST", headers: { origin, "content-type": "application/json" }, body: publishPayload,
+    }), origin, publishStore)).status).toBe(401);
+    expect((await handleHomepageRestore(auth, new Request(origin + "/api/staff/homepage/restore", {
+      method: "POST", headers: { origin, "content-type": "application/json" }, body: restorePayload,
+    }), origin, restoreStore)).status).toBe(401);
+
+    expect((await handleHomepageReview(auth, new Request(origin + "/api/staff/homepage/review", {
+      method: "POST", headers: { origin, cookie: editorCookie, "content-type": "application/json" }, body: reviewPayload,
+    }), origin, reviewStore)).status).toBe(403);
+    expect((await handleHomepagePublish(auth, new Request(origin + "/api/staff/homepage/publish", {
+      method: "POST", headers: { origin, cookie: editorCookie, "content-type": "application/json" }, body: publishPayload,
+    }), origin, publishStore)).status).toBe(403);
+
+    expect((await handleHomepageRestore(auth, new Request(origin + "/api/staff/homepage/restore", {
+      method: "POST", headers: { origin, cookie: reviewerCookie, "content-type": "application/json" }, body: restorePayload,
+    }), origin, restoreStore)).status).toBe(403);
+    expect((await handleStartDraft(auth, new Request(origin + "/api/staff/homepage/start-draft", {
+      method: "POST", headers: { origin, cookie: reviewerCookie, "content-type": "application/json" }, body: startPayload,
+    }), origin, startStore)).status).toBe(403);
+    expect((await handleHomepageReview(auth, new Request(origin + "/api/staff/homepage/review", {
+      method: "POST", headers: { origin: "https://untrusted.example", cookie: reviewerCookie, "content-type": "application/json" }, body: reviewPayload,
+    }), origin, reviewStore)).status).toBe(403);
+
+    const approved = await handleHomepageReview(auth, new Request(origin + "/api/staff/homepage/review", {
+      method: "POST", headers: { origin, cookie: reviewerCookie, "content-type": "application/json" }, body: reviewPayload,
+    }), origin, reviewStore);
+    expect(approved.status).toBe(200);
+    expect(approved.headers.get("cache-control")).toBe("private, no-store");
+
+    expect((await handleHomepagePublish(auth, new Request(origin + "/api/staff/homepage/publish", {
+      method: "POST", headers: { origin: "https://untrusted.example", cookie: reviewerCookie, "content-type": "application/json" }, body: publishPayload,
+    }), origin, publishStore)).status).toBe(403);
+
+    let revalidated = false;
+    const published = await handleHomepagePublish(auth, new Request(origin + "/api/staff/homepage/publish", {
+      method: "POST", headers: { origin, cookie: reviewerCookie, "content-type": "application/json" }, body: publishPayload,
+    }), origin, publishStore, () => { revalidated = true; });
+    expect(published.status).toBe(200);
+    expect(revalidated).toBe(true);
+
+    const restored = await handleHomepageRestore(auth, new Request(origin + "/api/staff/homepage/restore", {
+      method: "POST", headers: { origin, cookie: editorCookie, "content-type": "application/json" }, body: restorePayload,
+    }), origin, restoreStore);
+    expect(restored.status).toBe(200);
+    expect((await restored.json()).kind).toBe("restored");
   });
 });

@@ -9,5 +9,5 @@ export default async function Home() {
   const homepage = await readPublishedHomepage(getDatabase());
   if (!homepage) notFound();
 
-  return <Homepage name={homepage.name} headline={homepage.headline} />;
+  return <Homepage name={homepage.name} headline={homepage.headline} content={homepage.content} />;
 }

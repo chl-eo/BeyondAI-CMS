@@ -1,3 +1,9 @@
+import {
+  validateHomepageContent,
+  type HomepageContent,
+  type HomepageContentKey,
+  type HomepageSectionId,
+} from "./content";
 import { validateHeadline } from "./headline";
 import { isRevisionId, isRevisionVersion } from "./revision";
 
@@ -6,27 +12,56 @@ export type HeadlineDraft = {
   number: number;
   version: number;
   headline: string;
+  content: HomepageContent;
   updatedAt: string;
+  restoredFromNumber?: number | null;
 };
 
 export type DraftSaveResult =
   | { kind: "saved"; draft: HeadlineDraft }
   | { kind: "conflict"; draft: HeadlineDraft | null }
-  | { kind: "invalid"; message: string; field?: "headline" };
+  | { kind: "invalid"; message: string; field?: HomepageContentKey; section?: HomepageSectionId };
+
+export type ParsedDraftInput = {
+  revisionId: string;
+  version: number;
+  headline: string;
+  content?: HomepageContent;
+};
 
 export function validateDraftInput(value: unknown):
-  | { valid: true; input: { revisionId: string; version: number; headline: string } }
-  | { valid: false; message: string; field?: "headline" } {
+  | { valid: true; input: ParsedDraftInput }
+  | { valid: false; message: string; field?: HomepageContentKey; section?: HomepageSectionId } {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return { valid: false as const, message: "The save request is invalid. Reload the editor and try again." };
   }
   const input = value as Record<string, unknown>;
-  if (Object.keys(input).some(key => !["revisionId", "version", "headline"].includes(key)) ||
+  if (Object.keys(input).some(key => !["revisionId", "version", "headline", "content"].includes(key)) ||
       !isRevisionId(input.revisionId) || !isRevisionVersion(input.version)) {
     return { valid: false as const, message: "The save request is invalid. Reload the editor and try again." };
   }
+  if (input.content !== undefined) {
+    const checked = validateHomepageContent(input.content);
+    if (!checked.valid) return checked;
+    if (input.headline !== undefined) {
+      const headline = validateHeadline(input.headline);
+      if (!headline.valid) return { valid: false, message: headline.message, field: "headline", section: "welcome" };
+      if (headline.headline !== checked.content.headline) {
+        return { valid: false, message: "The save request is invalid. Reload the editor and try again." };
+      }
+    }
+    return {
+      valid: true as const,
+      input: {
+        revisionId: input.revisionId,
+        version: Number(input.version),
+        headline: checked.content.headline,
+        content: checked.content,
+      },
+    };
+  }
   const headline = validateHeadline(input.headline);
-  if (!headline.valid) return { ...headline, field: "headline" as const };
+  if (!headline.valid) return { ...headline, field: "headline" as const, section: "welcome" as const };
   return {
     valid: true as const,
     input: { revisionId: input.revisionId, version: Number(input.version), headline: headline.headline },

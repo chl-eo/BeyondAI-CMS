@@ -1,4 +1,5 @@
 import type { PrismaClient } from "../../generated/prisma/client";
+import { DEFAULT_HOMEPAGE_CONTENT } from "../../features/homepage/content";
 
 export async function seedHomepage(database: PrismaClient, siteId = "main") {
   return database.$transaction(async (transaction) => {
@@ -17,20 +18,28 @@ export async function seedHomepage(database: PrismaClient, siteId = "main") {
     });
     if (existing) return false;
 
+    const publishedContent = { ...DEFAULT_HOMEPAGE_CONTENT };
     const published = await transaction.homepageRevision.create({
       data: {
         siteId,
         number: 1,
         status: "PUBLISHED",
-        headline: "How did you arrive at that conclusion?",
+        headline: publishedContent.headline,
+        content: publishedContent,
       },
     });
+    const draftContent = {
+      ...DEFAULT_HOMEPAGE_CONTENT,
+      headline: "How did you reach that conclusion?",
+    };
     await transaction.homepageRevision.create({
       data: {
         siteId,
         number: 2,
         status: "DRAFT",
-        headline: "How did you reach that conclusion?",
+        headline: draftContent.headline,
+        content: draftContent,
+        baseRevisionId: published.id,
       },
     });
     await transaction.site.update({
