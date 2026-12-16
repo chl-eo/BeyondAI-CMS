@@ -1,16 +1,18 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { InquiryTriggerButton } from "./inquiry-dialog";
 
 const NAV_LINKS = [
+  { label: "Class", href: "#class" },
   { label: "Programs", href: "#programs" },
   { label: "Campus life", href: "#campus" },
   { label: "Admissions", href: "#admissions" },
   { label: "FAQ", href: "#faq" },
 ];
 
-export function HomepageHeader() {
+export function HomepageHeader({ isPreview = false }: { isPreview?: boolean }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
 
@@ -34,10 +36,26 @@ export function HomepageHeader() {
   }, [menuOpen]);
 
   return (
-    <header className="border-b border-neutral-300 bg-white">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-4 sm:px-10">
-        <a href="#top" className="inline-flex items-center gap-2 text-sm font-semibold tracking-tight">
-          <span aria-hidden="true" className="inline-flex h-7 w-7 items-center justify-center bg-neutral-900 text-xs font-bold text-white">M</span>
+    <header className="sticky top-0 z-20 border-b border-white/15 bg-[#0B1E38]/95 text-white backdrop-blur-md">
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-3.5 sm:px-10">
+        <a
+          href="#top"
+          className="inline-flex items-center gap-2.5 font-display text-base font-bold tracking-tight text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+        >
+          <span
+            aria-hidden="true"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[9px] bg-white/15 ring-1 ring-white/25"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+              <path
+                d="M5 18V6L12 12L19 6V18"
+                stroke="#FFFFFF"
+                strokeWidth="2.3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </span>
           <span>Mindspire</span>
         </a>
 
@@ -47,31 +65,72 @@ export function HomepageHeader() {
           aria-expanded={menuOpen}
           aria-controls="public-mobile-nav"
           onClick={() => setMenuOpen(open => !open)}
-          className="border border-neutral-400 px-3 py-2 text-sm font-semibold md:hidden"
+          className="rounded-full border border-white/30 bg-white/10 px-4 py-1.5 text-sm font-semibold text-white transition hover:bg-white/20 md:hidden"
         >
           {menuOpen ? "Close" : "Menu"}
         </button>
 
         <nav aria-label="Primary navigation" className="hidden items-center gap-6 text-sm font-medium md:flex">
           {NAV_LINKS.map(link => (
-            <a key={link.href} href={link.href} className="hover:underline">{link.label}</a>
+            <a
+              key={link.href}
+              href={link.href}
+              className="text-sky-100/90 transition hover:text-white hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            >
+              {link.label}
+            </a>
           ))}
-          <InquiryTriggerButton topic="Admissions" label="Ask a question" className="bg-neutral-900 px-4 py-2 font-semibold text-white" />
+          <div className="flex items-center gap-2.5">
+            {!isPreview && (
+              <Link
+                href="/staff/sign-in"
+                className="inline-flex items-center justify-center rounded-full border border-white/30 bg-white/15 px-4 py-2 text-sm font-medium text-white backdrop-blur-xs transition hover:bg-white/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              >
+                Staff portal
+              </Link>
+            )}
+            <InquiryTriggerButton
+              topic="Admissions"
+              label="Ask a question"
+              className="rounded-full bg-white px-4 py-2 text-sm font-semibold text-[#0F223D] shadow-sm transition hover:bg-sky-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            />
+          </div>
         </nav>
       </div>
 
       {menuOpen && (
-        <nav id="public-mobile-nav" aria-label="Mobile navigation" className="border-t border-neutral-200 bg-neutral-50 px-6 py-4 md:hidden">
+        <nav
+          id="public-mobile-nav"
+          aria-label="Mobile navigation"
+          className="border-t border-white/15 bg-[#081529] px-6 py-5 md:hidden"
+        >
           <ul className="grid gap-3 text-sm font-medium">
             {NAV_LINKS.map(link => (
               <li key={link.href}>
-                <a href={link.href} onClick={() => setMenuOpen(false)} className="block py-1 hover:underline">
+                <a
+                  href={link.href}
+                  onClick={() => setMenuOpen(false)}
+                  className="block rounded-lg px-2 py-1.5 text-sky-100 transition hover:bg-white/10 hover:text-white"
+                >
                   {link.label}
                 </a>
               </li>
             ))}
-            <li>
-              <InquiryTriggerButton topic="Admissions" label="Ask a question" className="mt-1 inline-block bg-neutral-900 px-4 py-2 font-semibold text-white" />
+            <li className="flex flex-wrap items-center gap-2.5 pt-2">
+              {!isPreview && (
+                <Link
+                  href="/staff/sign-in"
+                  onClick={() => setMenuOpen(false)}
+                  className="inline-flex items-center justify-center rounded-full border border-white/30 bg-white/15 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-white/25"
+                >
+                  Staff portal
+                </Link>
+              )}
+              <InquiryTriggerButton
+                topic="Admissions"
+                label="Ask a question"
+                className="inline-flex rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-[#0F223D] transition hover:bg-sky-50"
+              />
             </li>
           </ul>
         </nav>
@@ -97,7 +156,9 @@ export function PortfolioModal({
     if (!open) return;
     const previous = document.documentElement.style.overflow;
     document.documentElement.style.overflow = "hidden";
-    return () => { document.documentElement.style.overflow = previous; };
+    return () => {
+      document.documentElement.style.overflow = previous;
+    };
   }, [open]);
 
   function openDialog() {
@@ -117,7 +178,7 @@ export function PortfolioModal({
         ref={triggerRef}
         type="button"
         onClick={openDialog}
-        className="mt-6 border border-neutral-500 bg-white px-5 py-3 text-sm font-semibold hover:bg-neutral-100"
+        className="mt-6 inline-flex items-center justify-center rounded-full bg-[#1D6CE0] px-6 py-3 text-sm font-semibold text-white shadow-[0_4px_14px_rgba(29,108,224,0.28)] transition hover:bg-[#1557BA] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D6CE0]"
       >
         View student portfolio
       </button>
@@ -138,44 +199,72 @@ export function PortfolioModal({
           const firstControl = controls[0];
           const lastControl = controls[controls.length - 1];
           if (!firstControl) event.preventDefault();
-          else if (event.shiftKey && document.activeElement === firstControl) { event.preventDefault(); lastControl.focus(); }
-          else if (!event.shiftKey && document.activeElement === lastControl) { event.preventDefault(); firstControl.focus(); }
+          else if (event.shiftKey && document.activeElement === firstControl) {
+            event.preventDefault();
+            lastControl.focus();
+          } else if (!event.shiftKey && document.activeElement === lastControl) {
+            event.preventDefault();
+            firstControl.focus();
+          }
         }}
-        className="m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-xl overflow-y-auto border border-neutral-400 bg-white p-6 backdrop:bg-black/40 sm:p-8"
+        className="m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-xl overflow-y-auto rounded-[20px] border border-[#E4EAF2] bg-white p-0 shadow-[0_20px_48px_-8px_rgba(11,30,56,0.28)] backdrop:bg-[#0B1E38]/60 backdrop:backdrop-blur-xs"
       >
-        <div className="flex items-start justify-between gap-4 border-b border-neutral-200 pb-4">
+        <div className="flex items-start justify-between gap-4 bg-[#0B1E38] px-6 py-5 text-white sm:px-7">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-neutral-600">Illustrative example</p>
-            <h2 id="portfolio-dialog-title" className="mt-1 text-2xl font-semibold">Student portfolio</h2>
+            <p className="text-xs font-semibold uppercase tracking-wider text-sky-200">
+              Illustrative example
+            </p>
+            <h2 id="portfolio-dialog-title" className="mt-1 font-display text-2xl font-bold">
+              Student portfolio
+            </h2>
           </div>
-          <button type="button" onClick={closeDialog} className="border border-neutral-500 px-3 py-2 text-sm font-semibold">
+          <button
+            type="button"
+            onClick={closeDialog}
+            className="rounded-full border border-white/30 bg-white/10 px-3.5 py-1.5 text-sm font-semibold text-white transition hover:bg-white/20"
+          >
             Close
           </button>
         </div>
 
-        <p className="mt-4 text-sm text-neutral-600">
-          Faculty assess quality of evidence, clarity of reasoning and ability to revise.
-        </p>
+        <div className="p-6 sm:p-7">
+          <p className="text-sm leading-relaxed text-[#4E627A]">
+            Faculty assess quality of evidence, clarity of reasoning and ability to revise.
+          </p>
 
-        <div className="mt-5 space-y-4">
-          <article className="border border-neutral-300 p-4">
-            <h3 className="text-sm font-semibold">First draft</h3>
-            <p className="mt-2 whitespace-pre-wrap wrap-anywhere text-sm text-neutral-800">{first}</p>
-          </article>
-          <article className="border border-neutral-300 bg-neutral-50 p-4">
-            <h3 className="text-sm font-semibold">Peer feedback</h3>
-            <p className="mt-2 whitespace-pre-wrap wrap-anywhere text-sm text-neutral-800">{peer}</p>
-          </article>
-          <article className="border border-neutral-400 bg-neutral-100 p-4">
-            <h3 className="text-sm font-semibold">Revised conclusion</h3>
-            <p className="mt-2 whitespace-pre-wrap wrap-anywhere text-sm text-neutral-800">{revision}</p>
-          </article>
-        </div>
+          <div className="mt-5 space-y-3.5">
+            <article className="rounded-2xl border border-[#E4EAF2] bg-white p-4">
+              <p className="text-xs font-semibold uppercase tracking-wide text-[#1D6CE0]">Step 1</p>
+              <h3 className="mt-1 font-display text-sm font-semibold text-[#0F223D]">First draft</h3>
+              <p className="mt-1.5 whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-[#4E627A]">
+                {first}
+              </p>
+            </article>
+            <article className="rounded-2xl border border-[#E4EAF2] bg-[#EEF5FC]/70 p-4">
+              <p className="text-xs font-semibold uppercase tracking-wide text-[#1D6CE0]">Step 2</p>
+              <h3 className="mt-1 font-display text-sm font-semibold text-[#0F223D]">Peer feedback</h3>
+              <p className="mt-1.5 whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-[#4E627A]">
+                {peer}
+              </p>
+            </article>
+            <article className="rounded-2xl border border-[#1D6CE0]/25 bg-[#EEF5FC] p-4">
+              <p className="text-xs font-semibold uppercase tracking-wide text-[#1D6CE0]">Step 3</p>
+              <h3 className="mt-1 font-display text-sm font-semibold text-[#0F223D]">Revised conclusion</h3>
+              <p className="mt-1.5 whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-[#0F223D]">
+                {revision}
+              </p>
+            </article>
+          </div>
 
-        <div className="mt-6">
-          <button type="button" onClick={closeDialog} className="bg-neutral-900 px-5 py-3 text-sm font-semibold text-white">
-            Back to campus life
-          </button>
+          <div className="mt-6">
+            <button
+              type="button"
+              onClick={closeDialog}
+              className="inline-flex items-center justify-center rounded-full bg-[#1D6CE0] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#1557BA]"
+            >
+              Back to campus life
+            </button>
+          </div>
         </div>
       </dialog>
     </>

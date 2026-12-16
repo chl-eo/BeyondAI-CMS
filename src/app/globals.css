@@ -1,1 +1,45 @@
 @import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: var(--font-plus-jakarta-sans), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+}
+
+:root {
+  /* Public website twilight & surface tokens */
+  --web-hero-night: #0b1e38;
+  --web-hero-cobalt: #124e89;
+  --web-hero-sky: #2b95d6;
+  --web-surface-base: #ffffff;
+  --web-surface-tint: #eef5fc;
+  --web-text-primary: #0f223d;
+  --web-text-muted: #4e627a;
+  --web-text-on-dark: #ffffff;
+  --web-border-subtle: #e4eaf2;
+  --web-accent-brand: #1d6ce0;
+
+  /* Staff CMS calm neutral tokens */
+  --cms-canvas: #f7f8fa;
+  --cms-surface: #ffffff;
+  --cms-surface-subtle: #f1f3f6;
+  --cms-border-hairline: #e4e7ec;
+  --cms-border-strong: #cbd2dc;
+  --cms-text-primary: #162032;
+  --cms-text-secondary: #4b5565;
+  --cms-text-muted: #697586;
+  --cms-brand-primary: #1e3a5f;
+  --cms-brand-hover: #152b47;
+  --cms-nav-active-bg: #eef2f6;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+.ms-twilight-hero {
+  background: linear-gradient(180deg, var(--web-hero-night) 0%, var(--web-hero-cobalt) 52%, var(--web-hero-sky) 100%);
+}
+
+.ms-twilight-banner {
+  background: linear-gradient(108deg, var(--web-hero-night) 0%, var(--web-hero-cobalt) 58%, var(--web-hero-sky) 100%);
+}
