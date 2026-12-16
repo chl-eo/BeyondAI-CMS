@@ -135,14 +135,28 @@ export function HomepagePreviewScreen({ preview, canSubmit, returnPath }: {
           </div>
         </dl>
         <HeadlineComparison preview={preview} />
-        {diffs.length > 0 && (
+        {(diffs.length > 0 ||
+          (revision.welcomePhotoAssetId ?? null) !== (preview.live?.welcomePhotoAssetId ?? null) ||
+          (revision.photoAssetId ?? null) !== (preview.live?.photoAssetId ?? null)) && (
           <details className="border border-neutral-300 p-4">
-            <summary className="cursor-pointer text-sm font-semibold">Compare all changed fields ({diffs.length})</summary>
+            <summary className="cursor-pointer text-sm font-semibold">
+              Compare all changed fields ({diffs.length +
+                ((revision.welcomePhotoAssetId ?? null) !== (preview.live?.welcomePhotoAssetId ?? null) ? 1 : 0) +
+                ((revision.photoAssetId ?? null) !== (preview.live?.photoAssetId ?? null) ? 1 : 0)})
+            </summary>
             <div className="mt-4">
               <RevisionComparison
                 diffs={diffs}
                 liveLabel={preview.live ? `Live · Revision ${preview.live.number}` : "Live"}
                 proposedLabel={`Saved · Revision ${revision.number}`}
+                liveWelcomePhotoAssetId={preview.live?.welcomePhotoAssetId}
+                proposedWelcomePhotoAssetId={revision.welcomePhotoAssetId}
+                liveWelcomeAlt={preview.live?.content.welcomePhotoAlt}
+                proposedWelcomeAlt={revision.content.welcomePhotoAlt}
+                livePhotoAssetId={preview.live?.photoAssetId}
+                proposedPhotoAssetId={revision.photoAssetId}
+                liveAlt={preview.live?.content.campusPhotoAlt}
+                proposedAlt={revision.content.campusPhotoAlt}
               />
             </div>
           </details>

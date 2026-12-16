@@ -2,6 +2,7 @@ import { DashboardHeader } from "@/components/staff/dashboard";
 import { HistoryView } from "@/components/staff/history-view";
 import { canPerform } from "@/features/auth/permissions";
 import { staffRoleLabel } from "@/features/auth/roles";
+import { readAnnouncementHistory } from "@/server/announcements/service";
 import { requireStaffPermission } from "@/server/auth/session";
 import { getDatabase } from "@/server/db";
 import { readHomepageHistory } from "@/server/homepage/history";
@@ -10,7 +11,11 @@ export const dynamic = "force-dynamic";
 
 export default async function HistoryPage() {
   const session = await requireStaffPermission("history", "read");
-  const data = await readHomepageHistory(getDatabase());
+  const database = getDatabase();
+  const [homepageHistory, announcementHistory] = await Promise.all([
+    readHomepageHistory(database),
+    readAnnouncementHistory(database),
+  ]);
 
   return (
     <>
@@ -21,7 +26,8 @@ export default async function HistoryPage() {
         role={staffRoleLabel(session.user.role)}
       />
       <HistoryView
-        initialData={data}
+        initialData={homepageHistory}
+        announcementHistory={announcementHistory}
         canRestore={canPerform(session.user.role, "history", "restore")}
       />
     </>

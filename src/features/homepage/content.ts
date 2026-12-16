@@ -17,6 +17,7 @@ export type HomepageContent = {
   intro: string;
   welcomeButtonLabel: string;
   welcomeButtonDestination: HomepageDestination;
+  welcomePhotoAlt: string;
   observation: string;
   assumption: string;
   decision: string;
@@ -76,6 +77,7 @@ export const HOMEPAGE_SECTIONS: readonly HomepageSectionMeta[] = [
       { key: "intro", label: "Description", kind: "textarea", maxLength: 400 },
       { key: "welcomeButtonLabel", label: "Welcome button label", kind: "text", maxLength: 60 },
       { key: "welcomeButtonDestination", label: "Welcome button destination", kind: "destination" },
+      { key: "welcomePhotoAlt", label: "Welcome photo alternative text", kind: "text", maxLength: 240 },
     ],
   },
   {
@@ -144,6 +146,7 @@ export const DEFAULT_HOMEPAGE_CONTENT: HomepageContent = {
   intro: "At Mindspire University, students learn to explain the steps behind an answer and find the one worth changing.",
   welcomeButtonLabel: "Explore programs",
   welcomeButtonDestination: "Programs",
+  welcomePhotoAlt: "Mindspire University campus building and courtyard.",
   observation: "The 8 AM buses are full. Students at the last stop miss the start of class.",
   assumption: "Buying more buses assumes that all morning classes must start at the same time.",
   decision: "Stagger two start times. Measure waits and missed classes before buying buses.",

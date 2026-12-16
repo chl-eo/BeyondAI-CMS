@@ -1,6 +1,7 @@
 import { DashboardHeader } from "@/components/staff/dashboard";
 import { ReviewQueueScreen } from "@/components/staff/review-queue";
 import { staffRoleLabel } from "@/features/auth/roles";
+import { readStaffAnnouncements } from "@/server/announcements/service";
 import { requireStaffPermission } from "@/server/auth/session";
 import { getDatabase } from "@/server/db";
 import { readReviewQueue } from "@/server/homepage/review";
@@ -9,7 +10,12 @@ export const dynamic = "force-dynamic";
 
 export default async function ReviewsPage() {
   const session = await requireStaffPermission("reviews", "read");
-  const data = await readReviewQueue(getDatabase());
+  const database = getDatabase();
+  const [data, announcements] = await Promise.all([
+    readReviewQueue(database),
+    readStaffAnnouncements(database),
+  ]);
+  const pendingAnnouncements = announcements.filter(item => item.latest.status === "IN_REVIEW");
 
   return (
     <>
@@ -19,7 +25,7 @@ export default async function ReviewsPage() {
         name={session.user.name}
         role={staffRoleLabel(session.user.role)}
       />
-      <ReviewQueueScreen initialData={data} />
+      <ReviewQueueScreen initialData={data} pendingAnnouncements={pendingAnnouncements} />
     </>
   );
 }

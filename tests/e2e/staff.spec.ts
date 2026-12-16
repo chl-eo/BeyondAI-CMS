@@ -8,7 +8,7 @@ test("staff navigation respects roles and sign-out closes access", async ({ page
   const password = isMobile ? credentials.REVIEWER_PASSWORD : credentials.EDITOR_PASSWORD;
   if (!email || !password) throw new Error("The browser test accounts are not configured.");
 
-  for (const path of ["/staff/editor", "/staff/reviewer", "/staff/homepage", "/staff/reviews", "/staff/releases", "/staff/history", "/staff"]) {
+  for (const path of ["/staff/editor", "/staff/reviewer", "/staff/homepage", "/staff/reviews", "/staff/releases", "/staff/announcements", "/staff/inbox", "/staff/history", "/staff"]) {
     await page.goto(path);
     await expect(page).toHaveURL(/\/staff\/sign-in$/);
   }
@@ -60,14 +60,16 @@ test("staff navigation respects roles and sign-out closes access", async ({ page
   if (isMobile) {
     await expect(navigation.getByRole("link", { name: "Review queue", exact: true })).toHaveAttribute("href", "/staff/reviews");
     await expect(navigation.getByRole("link", { name: "Approved releases", exact: true })).toHaveAttribute("href", "/staff/releases");
+    await expect(navigation.getByRole("link", { name: "Announcements", exact: true })).toHaveAttribute("href", "/staff/announcements");
+    await expect(navigation.getByRole("link", { name: "Inbox", exact: true })).toHaveCount(0);
     await expect(navigation.getByRole("button", { name: "Inbox", exact: true })).toHaveCount(0);
-    await expect(navigation.getByRole("button", { name: "Announcements", exact: true })).toBeDisabled();
     await menu.getByRole("button", { name: "Close", exact: true }).click();
     await expect(menu).not.toBeVisible();
     await menuButton.click();
   } else {
     await expect(navigation.getByRole("link", { name: "Homepage", exact: true })).toHaveAttribute("href", "/staff/homepage");
-    await expect(navigation.getByRole("button", { name: "Inbox", exact: true })).toBeDisabled();
+    await expect(navigation.getByRole("link", { name: "Announcements", exact: true })).toHaveAttribute("href", "/staff/announcements");
+    await expect(navigation.getByRole("link", { name: "Inbox", exact: true })).toHaveAttribute("href", "/staff/inbox");
     await expect(navigation.getByRole("link", { name: "Review queue", exact: true })).toHaveCount(0);
   }
   await page.getByRole("link", { name: "View live site", exact: true }).click();
@@ -80,6 +82,9 @@ test("staff navigation respects roles and sign-out closes access", async ({ page
     await page.goto("/staff/homepage");
     await expect(page).toHaveURL(ownPath);
     expect((await page.request.get("/api/staff/homepage/draft")).status()).toBe(403);
+    await page.goto("/staff/inbox");
+    await expect(page).toHaveURL(ownPath);
+    expect((await page.request.get("/api/staff/inquiries")).status()).toBe(403);
   } else {
     for (const restricted of ["/staff/reviews", "/staff/releases"]) {
       await page.goto(restricted);

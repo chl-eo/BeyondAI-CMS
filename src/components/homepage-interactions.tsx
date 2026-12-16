@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { InquiryTriggerButton } from "./inquiry-dialog";
 
 const NAV_LINKS = [
   { label: "Programs", href: "#programs" },
@@ -55,7 +56,7 @@ export function HomepageHeader() {
           {NAV_LINKS.map(link => (
             <a key={link.href} href={link.href} className="hover:underline">{link.label}</a>
           ))}
-          <a href="#admissions" className="bg-neutral-900 px-4 py-2 font-semibold text-white">Ask a question</a>
+          <InquiryTriggerButton topic="Admissions" label="Ask a question" className="bg-neutral-900 px-4 py-2 font-semibold text-white" />
         </nav>
       </div>
 
@@ -70,9 +71,7 @@ export function HomepageHeader() {
               </li>
             ))}
             <li>
-              <a href="#admissions" onClick={() => setMenuOpen(false)} className="mt-1 inline-block bg-neutral-900 px-4 py-2 font-semibold text-white">
-                Ask a question
-              </a>
+              <InquiryTriggerButton topic="Admissions" label="Ask a question" className="mt-1 inline-block bg-neutral-900 px-4 py-2 font-semibold text-white" />
             </li>
           </ul>
         </nav>

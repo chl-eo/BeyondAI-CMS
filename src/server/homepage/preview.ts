@@ -10,6 +10,8 @@ export const revisionSnapshotSelect = {
   version: true,
   headline: true,
   content: true,
+  welcomePhotoAssetId: true,
+  photoAssetId: true,
   status: true,
   baseRevisionId: true,
   updatedAt: true,
@@ -26,6 +28,8 @@ type RawRevision = {
   version: number;
   headline: string;
   content: unknown;
+  welcomePhotoAssetId: string | null;
+  photoAssetId: string | null;
   status: string;
   baseRevisionId: string | null;
   updatedAt: Date;
@@ -39,6 +43,8 @@ export type RevisionSnapshot = {
   version: number;
   headline: string;
   content: HomepageContent;
+  welcomePhotoAssetId: string | null;
+  photoAssetId: string | null;
   status: string;
   baseRevisionId: string | null;
   restoredFromNumber: number | null;
@@ -62,6 +68,8 @@ export function toRevisionSnapshot(revision: RawRevision): RevisionSnapshot {
     version: revision.version,
     headline: content.headline,
     content,
+    welcomePhotoAssetId: revision.welcomePhotoAssetId ?? null,
+    photoAssetId: revision.photoAssetId ?? null,
     status: revision.status,
     baseRevisionId: revision.baseRevisionId,
     restoredFromNumber: revision.restoredFrom?.number ?? null,

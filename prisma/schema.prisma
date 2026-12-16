@@ -13,8 +13,30 @@ model Site {
   liveRevisionId    String?
   liveRevision      HomepageRevision?  @relation("LiveHomepage", fields: [id, liveRevisionId], references: [siteId, id], onDelete: NoAction, onUpdate: NoAction)
   homepageRevisions HomepageRevision[] @relation("HomepageHistory")
+  mediaAssets       MediaAsset[]
+  announcements     Announcement[]
+  inquiries         Inquiry[]
 
   @@unique([id, liveRevisionId])
+}
+
+model MediaAsset {
+  id                       String             @id @default(uuid())
+  siteId                   String
+  storageKey               String             @unique
+  mimeType                 String
+  byteSize                 Int
+  width                    Int
+  height                   Int
+  createdById              String?
+  createdAt                DateTime           @default(now())
+  site                     Site               @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  createdBy                User?              @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  homepageRevisions        HomepageRevision[] @relation("CampusPhoto")
+  welcomeHomepageRevisions HomepageRevision[] @relation("WelcomePhoto")
+
+  @@index([siteId])
+  @@index([createdById])
 }
 
 enum HomepageRevisionStatus {
@@ -33,6 +55,8 @@ model HomepageRevision {
   status                 HomepageRevisionStatus @default(DRAFT)
   headline               String
   content                Json?
+  welcomePhotoAssetId    String?
+  photoAssetId           String?
   version                Int                    @default(1)
   baseRevisionId         String?
   restoredFromRevisionId String?
@@ -40,6 +64,8 @@ model HomepageRevision {
   updatedAt              DateTime               @default(now()) @updatedAt
   site                   Site                   @relation("HomepageHistory", fields: [siteId], references: [id], onDelete: Cascade)
   liveFor                Site?                  @relation("LiveHomepage")
+  welcomePhotoAsset      MediaAsset?            @relation("WelcomePhoto", fields: [welcomePhotoAssetId], references: [id], onDelete: SetNull)
+  photoAsset             MediaAsset?            @relation("CampusPhoto", fields: [photoAssetId], references: [id], onDelete: SetNull)
   baseRevision           HomepageRevision?      @relation("RevisionBase", fields: [baseRevisionId], references: [id], onDelete: SetNull)
   derivedRevisions       HomepageRevision[]     @relation("RevisionBase")
   restoredFrom           HomepageRevision?      @relation("RevisionRestore", fields: [restoredFromRevisionId], references: [id], onDelete: SetNull)
@@ -48,6 +74,8 @@ model HomepageRevision {
 
   @@unique([siteId, id])
   @@unique([siteId, number])
+  @@index([welcomePhotoAssetId])
+  @@index([photoAssetId])
   @@index([baseRevisionId])
   @@index([restoredFromRevisionId])
 }
@@ -78,23 +106,117 @@ model HomepageEvent {
   @@index([actorId])
 }
 
+enum AnnouncementRevisionStatus {
+  DRAFT
+  IN_REVIEW
+  CHANGES_REQUESTED
+  APPROVED
+  PUBLISHED
+  REPLACED
+  WITHDRAWN
+}
+
+enum AnnouncementEventKind {
+  CREATED
+  SUBMITTED
+  CHANGES_REQUESTED
+  APPROVED
+  PUBLISHED
+  REPLACED
+  WITHDRAWN
+}
+
+model Announcement {
+  id             String                 @id @default(uuid())
+  siteId         String
+  liveRevisionId String?
+  publishedAt    DateTime?
+  withdrawnAt    DateTime?
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+  site           Site                   @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  liveRevision   AnnouncementRevision?  @relation("LiveAnnouncement", fields: [id, liveRevisionId], references: [announcementId, id], onDelete: NoAction, onUpdate: NoAction)
+  revisions      AnnouncementRevision[] @relation("AnnouncementHistory")
+
+  @@unique([id, liveRevisionId])
+  @@index([siteId, publishedAt])
+}
+
+model AnnouncementRevision {
+  id               String                     @id @default(uuid())
+  announcementId   String
+  number           Int
+  status           AnnouncementRevisionStatus @default(DRAFT)
+  title            String
+  summary          String
+  version          Int                        @default(1)
+  baseRevisionId   String?
+  createdAt        DateTime                   @default(now())
+  updatedAt        DateTime                   @default(now()) @updatedAt
+  announcement     Announcement               @relation("AnnouncementHistory", fields: [announcementId], references: [id], onDelete: Cascade)
+  liveFor          Announcement?              @relation("LiveAnnouncement")
+  baseRevision     AnnouncementRevision?      @relation("AnnouncementRevisionBase", fields: [baseRevisionId], references: [id], onDelete: SetNull)
+  derivedRevisions AnnouncementRevision[]     @relation("AnnouncementRevisionBase")
+  events           AnnouncementEvent[]
+
+  @@unique([announcementId, id])
+  @@unique([announcementId, number])
+  @@index([baseRevisionId])
+}
+
+model AnnouncementEvent {
+  id              String                @id @default(uuid())
+  revisionId      String
+  revisionVersion Int
+  kind            AnnouncementEventKind
+  actorId         String?
+  actorName       String
+  note            String?
+  operationId     String?               @unique
+  createdAt       DateTime              @default(now())
+  revision        AnnouncementRevision  @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+  actor           User?                 @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@unique([revisionId, kind])
+  @@index([actorId])
+}
+
+model Inquiry {
+  id           String   @id @default(uuid())
+  siteId       String
+  topic        String
+  replyEmail   String
+  message      String
+  handled      Boolean  @default(false)
+  dedupKey     String
+  submissionId String?  @unique
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  site         Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@index([siteId, createdAt])
+  @@index([siteId, dedupKey, createdAt])
+}
+
 enum StaffRole {
   EDITOR
   REVIEWER
 }
 
 model User {
-  id             String          @id
-  name           String
-  email          String          @unique
-  emailVerified  Boolean         @default(false)
-  image          String?
-  role           StaffRole       @unique
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
-  sessions       Session[]
-  accounts       Account[]
-  homepageEvents HomepageEvent[]
+  id                 String              @id
+  name               String
+  email              String              @unique
+  emailVerified      Boolean             @default(false)
+  image              String?
+  role               StaffRole           @unique
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  sessions           Session[]
+  accounts           Account[]
+  homepageEvents     HomepageEvent[]
+  mediaAssets        MediaAsset[]
+  announcementEvents AnnouncementEvent[]
 }
 
 model Session {

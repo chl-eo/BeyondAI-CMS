@@ -55,7 +55,7 @@ The initial editor address is `editor@mindspire.example`, and the reviewer and p
 
 Start the app and open [127.0.0.1:3000/staff/sign-in](http://127.0.0.1:3000/staff/sign-in). Use the same loopback address configured by `BETTER_AUTH_URL`. The editor lands at `/staff/editor` with saved homepage drafts. The reviewer and publisher lands at `/staff/reviewer` with review and release lists. Both dashboards show the current live homepage. Sign out revokes that session. Sessions expire after eight hours.
 
-Desktop navigation uses a sidebar. On smaller screens, Menu opens a drawer with the account, navigation, View live site and Sign out. Close or Escape dismisses it and returns focus to Menu. Dashboard, Homepage (editor), Review queue and Approved releases (reviewer), and History (both roles) are active. Announcements and the inquiry inbox are pending, and their menu items remain disabled.
+Desktop navigation uses a sidebar. On smaller screens, Menu opens a drawer with the account, navigation, View live site and Sign out. Close or Escape dismisses it and returns focus to Menu. All staff routes are active according to role: Dashboard (`/staff/editor` or `/staff/reviewer`), Homepage (`/staff/homepage`, editor), Review queue (`/staff/reviews`, reviewer), Approved releases (`/staff/releases`, reviewer), Announcements (`/staff/announcements`, both roles), Inbox (`/staff/inbox`, editor only), and History (`/staff/history`, both roles).
 
 Each staff page checks its session and permissions on the server before reading private content. Visiting the other role's dashboard returns the account to its own dashboard. Permission rules reserve editing for the editor and release decisions for the reviewer. Only the editor is granted access to private inquiries and restoration of a revision as a draft.
 
@@ -83,7 +83,21 @@ As reviewer, open **Review queue** (`/staff/reviews`) to compare changed fields 
 
 From **Approved releases**, choose **Publish now** and confirm. The server rechecks the caller, approved revision ID, version, approval record and expected live revision in one transaction, updates the live pointer, records a distinct `PUBLISHED` event with a unique operation identifier for safe retries, and refreshes the public homepage. Starting a replacement draft while a revision is in review or approved marks the prior revision as Replaced and invalidates it.
 
-Both roles can open **History** (`/staff/history`) to view all homepage revisions, compare any prior version with the live homepage, and read the chronological editorial activity timeline. Only the editor can **Restore as draft**, which copies a prior revision into a brand-new draft with its own ID while leaving the live homepage and source revision untouched.
+Both roles can open **History** (`/staff/history`) to view all homepage and announcement revisions, compare any prior homepage version with the live homepage, and read the combined chronological editorial activity timeline. Only the editor can **Restore as draft**, which copies a prior homepage revision (including its photos) into a brand-new draft with its own ID while leaving the live homepage and source revision untouched.
+
+## Campus photos, announcements and private inquiry inbox
+
+Both **Welcome** and **Campus life** in the homepage editor support independent photo uploads (JPEG, PNG or WebP up to 5 MB and 16 megapixels) with required alternative text. Sharp checks actual image bytes and dimensions, strips metadata and saves WebP derivatives under generated filenames inside the ignored `storage/media` directory outside `public/`. Draft and historical photos are served only to authenticated staff via `/api/staff/media/[assetId]`; `/api/media/public/[assetId]` serves only the Welcome or Campus life photo linked to the current live published homepage revision.
+
+Both staff roles can open **Announcements** (`/staff/announcements`). The editor creates and edits notice drafts (title up to 120 characters, summary up to 240 characters) and submits them for review. Editing a live notice creates a separate draft while keeping the published version live until its replacement is explicitly released. Announcement statuses and revisions are reflected on both dashboards, in **Review queue** and **Approved releases**, and in **History** for both roles. The reviewer can request changes with a reason, approve, explicitly publish, or immediately withdraw a live notice with confirmation and a required reason. Withdrawal removes the notice from the public homepage and `/announcements/[id]`, cancels pending releases for that notice, preserves history under the Withdrawn filter and in History, and promotes the next eligible notice. The public homepage displays the newest three live notices by release time (breaking ties by ID) and hides the section when empty.
+
+Visitors can submit questions from the header, program cards or Admissions section. Each submission validates an allowlisted topic, reply email and message of 1–1,000 trimmed characters, deduplicates retries, throttles rapid submissions in PostgreSQL, stores the inquiry privately without sending outbound email, and reveals no private fields in public responses.
+
+Only the editor can open **Inbox** (`/staff/inbox`) or call `/api/staff/inquiries`. The inbox list displays only the ID, topic, received time and handling status (`New` or `Handled`), with status and topic filters. Opening a message loads the reply address and full question on demand while keeping its status `New`; **Mark as handled** and **Reopen inquiry** persist in PostgreSQL. To clear local demo inquiries without touching homepage, announcement or staff records, run:
+
+```powershell
+npm.cmd run demo:reset-inquiries
+```
 
 ## Verify
 
@@ -126,3 +140,9 @@ npm.cmd run start
 ```
 
 The last command serves the production build on the same local address. Stop the development server first if it is using port 3000.
+
+## Known limitations
+
+- **Local loopback demo**: Designed to run locally on `127.0.0.1` with PostgreSQL 18; hosted deployment, TLS termination and public domain configuration are outside this scope.
+- **No outbound email or scheduled releases**: Inquiries are stored locally for the editor inbox (`npm.cmd run demo:reset-inquiries` clears them), and publication happens only when the reviewer explicitly confirms **Publish now**.
+- **Grayscale functional interface**: Visual branding, custom photography and final visual polish are deferred until after functional sign-off.

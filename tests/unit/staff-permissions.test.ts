@@ -49,15 +49,15 @@ test("each role has its own landing page and only permitted menu destinations", 
   expect(editor).toEqual([
     { label: "Dashboard", href: "/staff/editor" },
     { label: "Homepage", href: "/staff/homepage" },
-    { label: "Announcements", href: null },
-    { label: "Inbox", href: null },
+    { label: "Announcements", href: "/staff/announcements" },
+    { label: "Inbox", href: "/staff/inbox" },
     { label: "History", href: "/staff/history" },
   ]);
   expect(reviewer).toEqual([
     { label: "Dashboard", href: "/staff/reviewer" },
     { label: "Review queue", href: "/staff/reviews" },
     { label: "Approved releases", href: "/staff/releases" },
-    { label: "Announcements", href: null },
+    { label: "Announcements", href: "/staff/announcements" },
     { label: "History", href: "/staff/history" },
   ]);
 });

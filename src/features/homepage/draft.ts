@@ -5,7 +5,7 @@ import {
   type HomepageSectionId,
 } from "./content";
 import { validateHeadline } from "./headline";
-import { isRevisionId, isRevisionVersion } from "./revision";
+import { isNullableRevisionId, isRevisionId, isRevisionVersion } from "./revision";
 
 export type HeadlineDraft = {
   id: string;
@@ -13,6 +13,8 @@ export type HeadlineDraft = {
   version: number;
   headline: string;
   content: HomepageContent;
+  welcomePhotoAssetId?: string | null;
+  photoAssetId?: string | null;
   updatedAt: string;
   restoredFromNumber?: number | null;
 };
@@ -27,6 +29,8 @@ export type ParsedDraftInput = {
   version: number;
   headline: string;
   content?: HomepageContent;
+  welcomePhotoAssetId?: string | null;
+  photoAssetId?: string | null;
 };
 
 export function validateDraftInput(value: unknown):
@@ -36,10 +40,20 @@ export function validateDraftInput(value: unknown):
     return { valid: false as const, message: "The save request is invalid. Reload the editor and try again." };
   }
   const input = value as Record<string, unknown>;
-  if (Object.keys(input).some(key => !["revisionId", "version", "headline", "content"].includes(key)) ||
+  if (Object.keys(input).some(key => !["revisionId", "version", "headline", "content", "welcomePhotoAssetId", "photoAssetId"].includes(key)) ||
       !isRevisionId(input.revisionId) || !isRevisionVersion(input.version)) {
     return { valid: false as const, message: "The save request is invalid. Reload the editor and try again." };
   }
+  if (input.welcomePhotoAssetId !== undefined && !isNullableRevisionId(input.welcomePhotoAssetId)) {
+    return { valid: false as const, message: "The selected welcome photo reference is invalid." };
+  }
+  if (input.photoAssetId !== undefined && !isNullableRevisionId(input.photoAssetId)) {
+    return { valid: false as const, message: "The selected campus photo reference is invalid." };
+  }
+  const photoFields = {
+    ...(input.welcomePhotoAssetId !== undefined ? { welcomePhotoAssetId: input.welcomePhotoAssetId } : {}),
+    ...(input.photoAssetId !== undefined ? { photoAssetId: input.photoAssetId } : {}),
+  };
   if (input.content !== undefined) {
     const checked = validateHomepageContent(input.content);
     if (!checked.valid) return checked;
@@ -57,6 +71,7 @@ export function validateDraftInput(value: unknown):
         version: Number(input.version),
         headline: checked.content.headline,
         content: checked.content,
+        ...photoFields,
       },
     };
   }
@@ -64,6 +79,11 @@ export function validateDraftInput(value: unknown):
   if (!headline.valid) return { ...headline, field: "headline" as const, section: "welcome" as const };
   return {
     valid: true as const,
-    input: { revisionId: input.revisionId, version: Number(input.version), headline: headline.headline },
+    input: {
+      revisionId: input.revisionId,
+      version: Number(input.version),
+      headline: headline.headline,
+      ...photoFields,
+    },
   };
 }

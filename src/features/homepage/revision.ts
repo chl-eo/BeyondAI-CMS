@@ -163,12 +163,14 @@ export function revisionStatusLabel(status: string, isLive = false) {
 
 export function eventKindLabel(kind: string) {
   switch (kind) {
+    case "CREATED": return "Draft created";
     case "SUBMITTED": return "Submitted for review";
     case "CHANGES_REQUESTED": return "Changes requested";
     case "APPROVED": return "Approved";
     case "PUBLISHED": return "Published";
     case "RESTORED": return "Restored as draft";
     case "REPLACED": return "Replaced";
+    case "WITHDRAWN": return "Withdrawn";
     default: return kind;
   }
 }

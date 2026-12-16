@@ -14,6 +14,7 @@ import {
 } from "@/features/homepage/content";
 import type { HeadlineDraft } from "@/features/homepage/draft";
 import { previewPath } from "@/features/homepage/revision";
+import { isAllowedPhotoMimeType, PHOTO_MAX_BYTES, staffMediaPath } from "@/features/media/photo";
 
 type SaveResponse = {
   draft?: HeadlineDraft | null;
@@ -27,9 +28,19 @@ function draftContent(draft: HeadlineDraft): HomepageContent {
 }
 
 export function HeadlineEditor({ initialDraft }: { initialDraft: HeadlineDraft }) {
-  const normalizedInitial: HeadlineDraft = { ...initialDraft, content: draftContent(initialDraft) };
+  const normalizedInitial: HeadlineDraft = {
+    ...initialDraft,
+    content: draftContent(initialDraft),
+    welcomePhotoAssetId: initialDraft.welcomePhotoAssetId ?? null,
+    photoAssetId: initialDraft.photoAssetId ?? null,
+  };
   const [saved, setSaved] = useState<HeadlineDraft>(normalizedInitial);
   const [content, setContent] = useState<HomepageContent>(normalizedInitial.content);
+  const [welcomePhotoAssetId, setWelcomePhotoAssetId] = useState<string | null>(normalizedInitial.welcomePhotoAssetId ?? null);
+  const [photoAssetId, setPhotoAssetId] = useState<string | null>(normalizedInitial.photoAssetId ?? null);
+  const [photoUploadingSlot, setPhotoUploadingSlot] = useState<"welcome" | "campus" | null>(null);
+  const [welcomePhotoError, setWelcomePhotoError] = useState("");
+  const [photoError, setPhotoError] = useState("");
   const [activeSection, setActiveSection] = useState<HomepageSectionId>("welcome");
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
@@ -39,8 +50,13 @@ export function HeadlineEditor({ initialDraft }: { initialDraft: HeadlineDraft }
   const fieldRefs = useRef<Partial<Record<HomepageContentKey, HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null>>>({});
 
   const dirtyFields = diffHomepageContent(content, saved.content);
-  const dirty = dirtyFields.length > 0;
+  const welcomePhotoDirty = welcomePhotoAssetId !== (saved.welcomePhotoAssetId ?? null);
+  const photoDirty = photoAssetId !== (saved.photoAssetId ?? null);
+  const photoUploading = photoUploadingSlot !== null;
+  const dirty = dirtyFields.length > 0 || welcomePhotoDirty || photoDirty;
   const dirtySections = new Set(dirtyFields.map(diff => diff.sectionId));
+  if (welcomePhotoDirty) dirtySections.add("welcome");
+  if (photoDirty) dirtySections.add("campus");
   const currentSection = HOMEPAGE_SECTIONS.find(section => section.id === activeSection) ?? HOMEPAGE_SECTIONS[0];
 
   useEffect(() => {
@@ -81,9 +97,45 @@ export function HeadlineEditor({ initialDraft }: { initialDraft: HeadlineDraft }
     setMessage("");
   }
 
+  async function uploadPhoto(slot: "welcome" | "campus", file: File) {
+    const setSlotError = slot === "welcome" ? setWelcomePhotoError : setPhotoError;
+    setSlotError("");
+    if (!isAllowedPhotoMimeType(file.type)) {
+      setSlotError("Select a JPEG, PNG or WebP photo.");
+      return;
+    }
+    if (file.size <= 0 || file.size > PHOTO_MAX_BYTES) {
+      setSlotError("Choose a photo of 5 MB or smaller.");
+      return;
+    }
+    setPhotoUploadingSlot(slot);
+    setMessage("");
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const response = await fetch("/api/staff/homepage/photo", { method: "POST", body: form });
+      const result: { asset?: { id: string }; message?: string } = await response.json();
+      if (!response.ok || !result.asset?.id) {
+        setSlotError(result.message || "Could not upload the selected photo.");
+        return;
+      }
+      if (slot === "welcome") {
+        setWelcomePhotoAssetId(result.asset.id);
+        setMessage("Welcome photo uploaded. Review its alternative text and save the draft to attach it.");
+      } else {
+        setPhotoAssetId(result.asset.id);
+        setMessage("Campus life photo uploaded. Review its alternative text and save the draft to attach it.");
+      }
+    } catch {
+      setSlotError("Could not upload the photo. Please try again.");
+    } finally {
+      setPhotoUploadingSlot(null);
+    }
+  }
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || conflict) return;
+    if (pending || photoUploading || conflict) return;
     const validation = validateHomepageContent(content);
     if (!validation.valid) {
       if (validation.field) {
@@ -107,6 +159,8 @@ export function HeadlineEditor({ initialDraft }: { initialDraft: HeadlineDraft }
           version: saved.version,
           headline: content.headline,
           content,
+          ...(welcomePhotoDirty ? { welcomePhotoAssetId } : {}),
+          ...(photoDirty ? { photoAssetId } : {}),
         }),
       });
       const result: SaveResponse = await response.json();
@@ -124,9 +178,16 @@ export function HeadlineEditor({ initialDraft }: { initialDraft: HeadlineDraft }
       } else if (!response.ok || !result.draft) {
         setMessage("Could not save the draft. Your text is still here. Please try again.");
       } else {
-        const nextSaved: HeadlineDraft = { ...result.draft, content: draftContent(result.draft) };
+        const nextSaved: HeadlineDraft = {
+          ...result.draft,
+          content: draftContent(result.draft),
+          welcomePhotoAssetId: result.draft.welcomePhotoAssetId ?? null,
+          photoAssetId: result.draft.photoAssetId ?? null,
+        };
         setSaved(nextSaved);
         setContent(nextSaved.content);
+        setWelcomePhotoAssetId(nextSaved.welcomePhotoAssetId ?? null);
+        setPhotoAssetId(nextSaved.photoAssetId ?? null);
         setMessage("Draft saved. The live homepage is unchanged.");
       }
     } catch {
@@ -138,9 +199,18 @@ export function HeadlineEditor({ initialDraft }: { initialDraft: HeadlineDraft }
 
   function resolveConflict(keepMine: boolean) {
     if (!conflict?.draft) return;
-    const latest: HeadlineDraft = { ...conflict.draft, content: draftContent(conflict.draft) };
+    const latest: HeadlineDraft = {
+      ...conflict.draft,
+      content: draftContent(conflict.draft),
+      welcomePhotoAssetId: conflict.draft.welcomePhotoAssetId ?? null,
+      photoAssetId: conflict.draft.photoAssetId ?? null,
+    };
     setSaved(latest);
-    if (!keepMine) setContent(latest.content);
+    if (!keepMine) {
+      setContent(latest.content);
+      setWelcomePhotoAssetId(latest.welcomePhotoAssetId ?? null);
+      setPhotoAssetId(latest.photoAssetId ?? null);
+    }
     setConflict(null);
     setFieldError(null);
     setMessage(keepMine ? "Your edit is ready. Save draft to replace the latest saved draft." : "Loaded the latest saved draft.");
@@ -247,6 +317,71 @@ export function HeadlineEditor({ initialDraft }: { initialDraft: HeadlineDraft }
 
         <div className="min-w-0 space-y-5">
           <h2 className="text-xl font-semibold">{currentSection.title}</h2>
+          {(currentSection.id === "welcome" || currentSection.id === "campus") && (() => {
+            const isWelcome = currentSection.id === "welcome";
+            const slotAssetId = isWelcome ? welcomePhotoAssetId : photoAssetId;
+            const slotAlt = isWelcome ? content.welcomePhotoAlt : content.campusPhotoAlt;
+            const slotError = isWelcome ? welcomePhotoError : photoError;
+            const inputId = isWelcome ? "welcome-photo-upload" : "campus-photo-upload";
+            const slotTitle = isWelcome ? "Welcome photo" : "Campus life photo";
+            return (
+              <div className="space-y-3 border border-neutral-300 bg-neutral-50 p-4">
+                <p className="text-sm font-semibold">{slotTitle}</p>
+                {slotAssetId ? (
+                  <div className="max-w-md space-y-2">
+                    <div className="aspect-[16/9] overflow-hidden border border-neutral-300 bg-neutral-200">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={staffMediaPath(slotAssetId)} alt={slotAlt || `Uploaded ${slotTitle.toLowerCase()} preview`} className="h-full w-full object-cover" />
+                    </div>
+                    <p className="text-xs text-neutral-600">16:9 crop preview · Private until published</p>
+                  </div>
+                ) : (
+                  <p className="text-sm text-neutral-600">Using the default grayscale placeholder for {slotTitle.toLowerCase()}.</p>
+                )}
+                <div className="flex flex-wrap items-center gap-3">
+                  <label htmlFor={inputId} className="cursor-pointer border border-neutral-500 bg-white px-4 py-2 text-sm font-semibold">
+                    {photoUploadingSlot === (isWelcome ? "welcome" : "campus")
+                      ? "Uploading photo…"
+                      : slotAssetId
+                        ? `Replace ${slotTitle.toLowerCase()}`
+                        : `Upload ${slotTitle.toLowerCase()}`}
+                  </label>
+                  <input
+                    id={inputId}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={pending || photoUploading}
+                    onChange={event => {
+                      const file = event.target.files?.[0];
+                      event.target.value = "";
+                      if (file) void uploadPhoto(isWelcome ? "welcome" : "campus", file);
+                    }}
+                    className="sr-only"
+                  />
+                  {slotAssetId && (
+                    <button
+                      type="button"
+                      disabled={pending || photoUploading}
+                      onClick={() => {
+                        if (isWelcome) {
+                          setWelcomePhotoAssetId(null);
+                          setWelcomePhotoError("");
+                        } else {
+                          setPhotoAssetId(null);
+                          setPhotoError("");
+                        }
+                      }}
+                      className="border border-neutral-400 bg-white px-3 py-2 text-sm font-medium"
+                    >
+                      Use placeholder
+                    </button>
+                  )}
+                </div>
+                <p className="text-xs text-neutral-600">JPEG, PNG or WebP · Up to 5 MB and 16 megapixels. Metadata is stripped on upload.</p>
+                {slotError && <p role="alert" className="text-sm font-semibold">{slotError}</p>}
+              </div>
+            );
+          })()}
           {currentSection.fields.map(field => {
             const value = content[field.key];
             const error = fieldError?.field === field.key ? fieldError.message : "";
@@ -333,12 +468,12 @@ export function HeadlineEditor({ initialDraft }: { initialDraft: HeadlineDraft }
         <div className="flex w-full gap-3 sm:w-auto">
           <button
             type="submit"
-            disabled={pending || !dirty || Boolean(conflict)}
+            disabled={pending || photoUploading || !dirty || Boolean(conflict)}
             className="flex-1 bg-neutral-900 px-5 py-3 text-sm font-semibold text-white disabled:opacity-50 sm:flex-none"
           >
             {pending ? "Saving…" : "Save draft"}
           </button>
-          {dirty || pending || conflict ? (
+          {dirty || pending || photoUploading || conflict ? (
             <button
               type="button"
               disabled

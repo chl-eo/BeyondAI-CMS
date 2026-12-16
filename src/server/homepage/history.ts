@@ -118,7 +118,7 @@ export async function restoreHomepageRevision(
 
   const source = await database.homepageRevision.findFirst({
     where: { id: input.sourceRevisionId, siteId },
-    select: { id: true, number: true, status: true, headline: true, content: true },
+    select: { id: true, number: true, status: true, headline: true, content: true, welcomePhotoAssetId: true, photoAssetId: true },
   });
   if (!source) return { kind: "conflict", message: "The selected revision could not be found." };
 
@@ -163,6 +163,8 @@ export async function restoreHomepageRevision(
       status: "DRAFT",
       headline: content.headline,
       content,
+      welcomePhotoAssetId: source.welcomePhotoAssetId ?? null,
+      photoAssetId: source.photoAssetId ?? null,
       version: 1,
       baseRevisionId: site.liveRevisionId,
       restoredFromRevisionId: source.id,
@@ -190,6 +192,8 @@ export async function restoreHomepageRevision(
       version: created.version,
       headline: content.headline,
       content,
+      welcomePhotoAssetId: created.welcomePhotoAssetId ?? null,
+      photoAssetId: created.photoAssetId ?? null,
       updatedAt: created.updatedAt.toISOString(),
       restoredFromNumber: source.number,
     },

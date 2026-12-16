@@ -11,8 +11,8 @@ const routeForLabel: Record<string, string | null> = {
   Homepage: "/staff/homepage",
   "Review queue": "/staff/reviews",
   "Approved releases": "/staff/releases",
-  Announcements: null,
-  Inbox: null,
+  Announcements: "/staff/announcements",
+  Inbox: "/staff/inbox",
   History: "/staff/history",
 };
 

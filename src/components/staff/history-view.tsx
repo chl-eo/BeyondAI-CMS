@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { announcementStatusLabel } from "@/features/announcements/rules";
 import { diffHomepageContent } from "@/features/homepage/content";
 import { eventKindLabel, previewPath, revisionStatusLabel } from "@/features/homepage/revision";
+import type { AnnouncementHistoryData } from "@/server/announcements/service";
 import type { HistoryRevisionItem, HomepageHistoryData, RestoreResult } from "@/server/homepage/history";
 import { RevisionComparison } from "./revision-comparison";
 
@@ -16,7 +18,25 @@ function formatTime(value: string) {
   }) + " SGT";
 }
 
-export function HistoryView({ initialData, canRestore }: { initialData: HomepageHistoryData; canRestore: boolean }) {
+type TimelineEntry = {
+  id: string;
+  scope: "Homepage" | "Announcement";
+  heading: string;
+  actorName: string;
+  version: number;
+  note: string | null;
+  createdAt: string;
+};
+
+export function HistoryView({
+  initialData,
+  announcementHistory,
+  canRestore,
+}: {
+  initialData: HomepageHistoryData;
+  announcementHistory: AnnouncementHistoryData;
+  canRestore: boolean;
+}) {
   const router = useRouter();
   const [compareTarget, setCompareTarget] = useState<HistoryRevisionItem | null>(null);
   const [restoreTarget, setRestoreTarget] = useState<HistoryRevisionItem | null>(null);
@@ -32,6 +52,27 @@ export function HistoryView({ initialData, canRestore }: { initialData: Homepage
     document.documentElement.style.overflow = "hidden";
     return () => { document.documentElement.style.overflow = previous; };
   }, [restoreTarget, compareTarget]);
+
+  const timeline: TimelineEntry[] = [
+    ...initialData.events.map(event => ({
+      id: `hp-${event.id}`,
+      scope: "Homepage" as const,
+      heading: `Homepage · Revision ${event.revisionNumber} · ${eventKindLabel(event.kind)}`,
+      actorName: event.actorName,
+      version: event.revisionVersion,
+      note: event.note,
+      createdAt: event.createdAt,
+    })),
+    ...announcementHistory.events.map(event => ({
+      id: `an-${event.id}`,
+      scope: "Announcement" as const,
+      heading: `Announcement · ${event.title} (Rev ${event.revisionNumber}) · ${eventKindLabel(event.kind)}`,
+      actorName: event.actorName,
+      version: event.revisionVersion,
+      note: event.note,
+      createdAt: event.createdAt,
+    })),
+  ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
   function openCompare(revision: HistoryRevisionItem) {
     setCompareTarget(revision);
@@ -154,22 +195,68 @@ export function HistoryView({ initialData, canRestore }: { initialData: Homepage
         )}
       </section>
 
+      <section aria-label="Announcement revisions">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
+          <h2 className="text-xl font-semibold">Announcement revisions</h2>
+          <Link href="/staff/announcements" className="border border-neutral-400 px-4 py-2 text-sm font-semibold">Open Announcements</Link>
+        </div>
+
+        {announcementHistory.revisions.length ? (
+          <ul className="space-y-3">
+            {announcementHistory.revisions.map(revision => {
+              const statusText = announcementStatusLabel(revision.status, revision.isLive);
+              return (
+                <li key={revision.revisionId} className="border border-neutral-300 p-4 sm:p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="min-w-0 flex-1 basis-60">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="font-semibold">{revision.title} · Revision {revision.number}</h3>
+                        <span className={`px-2.5 py-1 text-xs font-semibold ${revision.isLive ? "bg-neutral-900 text-white" : "bg-neutral-200 text-neutral-900"}`}>
+                          {revision.isLive ? "Live" : statusText}
+                        </span>
+                      </div>
+                      <p className="mt-2 whitespace-pre-wrap wrap-anywhere text-sm text-neutral-800">{revision.summary}</p>
+                      <p className="mt-1 text-xs text-neutral-600">
+                        Version {revision.version} · Updated {formatTime(revision.updatedAt)}
+                      </p>
+                      {revision.feedback && (
+                        <p className="mt-2 border-l-2 border-neutral-500 pl-3 text-sm text-neutral-700">
+                          Feedback from {revision.feedback.actorName}: {revision.feedback.reason}
+                        </p>
+                      )}
+                      {revision.withdrawal && (
+                        <p className="mt-2 border-l-2 border-neutral-700 pl-3 text-sm text-neutral-700">
+                          Withdrawn by {revision.withdrawal.actorName}: {revision.withdrawal.reason}
+                        </p>
+                      )}
+                    </div>
+                    <Link href="/staff/announcements" className="border border-neutral-400 px-3 py-2 text-sm font-medium">
+                      View in Announcements
+                    </Link>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="border border-neutral-300 p-4 text-sm text-neutral-600">No announcement revisions yet.</p>
+        )}
+      </section>
+
       <section aria-label="Editorial activity">
         <h2 className="mb-4 text-xl font-semibold">Activity timeline</h2>
-        {initialData.events.length ? (
+        {timeline.length ? (
           <ol className="space-y-3">
-            {initialData.events.map(event => (
+            {timeline.map(event => (
               <li key={event.id} className="border border-neutral-300 p-4 text-sm">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <p className="font-semibold">
-                    Revision {event.revisionNumber} · {eventKindLabel(event.kind)}
-                  </p>
+                  <p className="font-semibold">{event.heading}</p>
                   <time dateTime={event.createdAt} className="text-xs text-neutral-600">
                     {formatTime(event.createdAt)}
                   </time>
                 </div>
                 <p className="mt-1 text-neutral-700">
-                  {event.actorName} · Version {event.revisionVersion}
+                  {event.actorName} · Version {event.version}
                 </p>
                 {event.note && <p className="mt-2 whitespace-pre-wrap wrap-anywhere text-neutral-700">{event.note}</p>}
               </li>
@@ -177,7 +264,7 @@ export function HistoryView({ initialData, canRestore }: { initialData: Homepage
           </ol>
         ) : (
           <p className="border border-neutral-300 p-4 text-sm text-neutral-600">
-            Activity will appear here as revisions are submitted, reviewed, published or restored.
+            Activity will appear here as homepage revisions and announcements are drafted, submitted, reviewed, published, withdrawn or restored.
           </p>
         )}
       </section>
@@ -207,6 +294,14 @@ export function HistoryView({ initialData, canRestore }: { initialData: Homepage
                 diffs={diffHomepageContent(compareTarget.content, initialData.live.content)}
                 liveLabel={`Live · Revision ${initialData.live.number}`}
                 proposedLabel={`Revision ${compareTarget.number} · ${revisionStatusLabel(compareTarget.status, compareTarget.isLive)}`}
+                liveWelcomePhotoAssetId={initialData.live.welcomePhotoAssetId}
+                proposedWelcomePhotoAssetId={compareTarget.welcomePhotoAssetId}
+                liveWelcomeAlt={initialData.live.content.welcomePhotoAlt}
+                proposedWelcomeAlt={compareTarget.content.welcomePhotoAlt}
+                livePhotoAssetId={initialData.live.photoAssetId}
+                proposedPhotoAssetId={compareTarget.photoAssetId}
+                liveAlt={initialData.live.content.campusPhotoAlt}
+                proposedAlt={compareTarget.content.campusPhotoAlt}
               />
             </div>
           </div>

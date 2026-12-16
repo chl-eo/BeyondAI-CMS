@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { previewPath, revisionStatusLabel } from "@/features/homepage/revision";
+import type { StaffAnnouncementItem } from "@/server/announcements/service";
 import type { PublishResult, ReleaseQueueData } from "@/server/homepage/publish";
 import { RevisionComparison } from "./revision-comparison";
 
@@ -22,7 +23,13 @@ function createOperationId() {
   return "00000000-0000-4000-8000-000000000000";
 }
 
-export function ReleaseQueueScreen({ initialData }: { initialData: ReleaseQueueData }) {
+export function ReleaseQueueScreen({
+  initialData,
+  approvedAnnouncements = [],
+}: {
+  initialData: ReleaseQueueData;
+  approvedAnnouncements?: StaffAnnouncementItem[];
+}) {
   const router = useRouter();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [operationId, setOperationId] = useState("");
@@ -147,6 +154,14 @@ export function ReleaseQueueScreen({ initialData }: { initialData: ReleaseQueueD
               diffs={initialData.diffs}
               liveLabel={initialData.live ? `Live · Revision ${initialData.live.number}` : "Live"}
               proposedLabel={`Approved · Revision ${item.number}`}
+              liveWelcomePhotoAssetId={initialData.live?.welcomePhotoAssetId}
+              proposedWelcomePhotoAssetId={item.welcomePhotoAssetId}
+              liveWelcomeAlt={initialData.live?.content.welcomePhotoAlt}
+              proposedWelcomeAlt={item.content.welcomePhotoAlt}
+              livePhotoAssetId={initialData.live?.photoAssetId}
+              proposedPhotoAssetId={item.photoAssetId}
+              liveAlt={initialData.live?.content.campusPhotoAlt}
+              proposedAlt={item.content.campusPhotoAlt}
             />
           </div>
 
@@ -178,6 +193,33 @@ export function ReleaseQueueScreen({ initialData }: { initialData: ReleaseQueueD
           </div>
         </section>
       ) : null}
+
+      {approvedAnnouncements.length > 0 && (
+        <section aria-label="Approved announcements awaiting release" className="space-y-3">
+          <h2 className="text-xl font-semibold">Approved announcements ({approvedAnnouncements.length})</h2>
+          {approvedAnnouncements.map(notice => (
+            <article key={notice.id} className="flex flex-wrap items-start justify-between gap-4 border border-neutral-400 p-5">
+              <div className="min-w-0 flex-1 basis-52">
+                <p className="text-xs font-semibold uppercase tracking-wide text-neutral-600">
+                  Announcement · Revision {notice.latest.number} · Approved
+                </p>
+                <h3 className="mt-1 text-lg font-semibold">
+                  <Link href="/staff/announcements" className="underline">{notice.latest.title}</Link>
+                </h3>
+                <p className="mt-2 whitespace-pre-wrap wrap-anywhere text-sm text-neutral-700">{notice.latest.summary}</p>
+                {notice.latest.approval && (
+                  <p className="mt-2 text-xs text-neutral-600">
+                    Approved by {notice.latest.approval.actorName} · {formatTime(notice.latest.approval.createdAt)}
+                  </p>
+                )}
+              </div>
+              <Link href="/staff/announcements" className="bg-neutral-900 px-4 py-2.5 text-sm font-semibold text-white">
+                Publish in Announcements
+              </Link>
+            </article>
+          ))}
+        </section>
+      )}
 
       <dialog
         ref={dialog}
