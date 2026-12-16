@@ -59,3 +59,43 @@ test("preview mode hides the staff sign-in link in the footer", () => {
   render(<Homepage name="Mindspire University" headline={DEFAULT_HOMEPAGE_CONTENT.headline} content={DEFAULT_HOMEPAGE_CONTENT} isPreview />);
   expect(screen.queryByRole("link", { name: "Staff sign-in" })).not.toBeInTheDocument();
 });
+
+test("contact admissions button opens university contact details dialog and returns focus on close", () => {
+  render(<Homepage name="Mindspire University" headline={DEFAULT_HOMEPAGE_CONTENT.headline} content={DEFAULT_HOMEPAGE_CONTENT} />);
+  const trigger = screen.getByRole("button", { name: DEFAULT_HOMEPAGE_CONTENT.admissionsButtonLabel });
+  fireEvent.click(trigger);
+
+  const dialog = screen.getByRole("dialog", { name: "University contact details" });
+  expect(dialog).toBeInTheDocument();
+  expect(screen.getByText("admissions@mindspire-u.edu.ph")).toBeInTheDocument();
+  expect(screen.getByText("Official domain: mindspire-u.edu.ph")).toBeInTheDocument();
+  expect(screen.getByText(/\+63 \(02\) 8555-0194/)).toBeInTheDocument();
+  expect(screen.getByText(/Manila, Philippines/)).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Back to page" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(trigger).toHaveFocus();
+});
+
+test("renders additional published program courses with inquiry triggers", () => {
+  render(
+    <Homepage
+      name="Mindspire University"
+      headline={DEFAULT_HOMEPAGE_CONTENT.headline}
+      content={{
+        ...DEFAULT_HOMEPAGE_CONTENT,
+        extraPrograms: [
+          {
+            id: "course-ds",
+            degree: "B.S. · Statistical modeling",
+            title: "Data Science",
+            description: "Analyze public datasets and test assumptions with reproducible notebooks.",
+          },
+        ],
+      }}
+    />,
+  );
+  expect(screen.getByRole("heading", { level: 3, name: "Data Science" })).toBeInTheDocument();
+  expect(screen.getByText("B.S. · Statistical modeling")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Ask about Data Science" })).toBeInTheDocument();
+});

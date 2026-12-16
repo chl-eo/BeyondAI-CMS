@@ -151,6 +151,7 @@ export function PortfolioModal({
   const [open, setOpen] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const skipFocusRestore = useRef(false);
 
   useEffect(() => {
     if (!open) return;
@@ -188,7 +189,10 @@ export function PortfolioModal({
         aria-labelledby="portfolio-dialog-title"
         onClose={() => {
           setOpen(false);
-          triggerRef.current?.focus();
+          if (!skipFocusRestore.current) {
+            triggerRef.current?.focus();
+          }
+          skipFocusRestore.current = false;
         }}
         onClick={event => {
           if (event.target === event.currentTarget) closeDialog();
@@ -256,14 +260,167 @@ export function PortfolioModal({
             </article>
           </div>
 
-          <div className="mt-6">
+        <div className="mt-6">
+          <button
+            type="button"
+            onClick={closeDialog}
+            className="inline-flex items-center justify-center rounded-full bg-[#1D6CE0] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#1557BA]"
+          >
+            Back to campus life
+          </button>
+        </div>
+      </div>
+    </dialog>
+  </>
+);
+}
+
+export function AdmissionsContactModal({
+  label,
+  className,
+}: {
+  label: string;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const skipFocusRestore = useRef(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = "hidden";
+    return () => {
+      document.documentElement.style.overflow = previous;
+    };
+  }, [open]);
+
+  function openDialog() {
+    setOpen(true);
+    dialogRef.current?.showModal();
+  }
+
+  function closeDialog(restoreFocus = true) {
+    skipFocusRestore.current = !restoreFocus;
+    dialogRef.current?.close();
+    setOpen(false);
+    if (restoreFocus) triggerRef.current?.focus();
+  }
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={openDialog}
+        className={className}
+      >
+        {label}
+      </button>
+
+      <dialog
+        ref={dialogRef}
+        aria-labelledby="admissions-contact-title"
+        onClose={() => {
+          setOpen(false);
+          if (!skipFocusRestore.current) {
+            triggerRef.current?.focus();
+          }
+          skipFocusRestore.current = false;
+        }}
+        onClick={event => {
+          if (event.target === event.currentTarget) closeDialog();
+        }}
+        onKeyDown={event => {
+          if (event.key !== "Tab") return;
+          const controls = event.currentTarget.querySelectorAll<HTMLElement>("a[href], button:not(:disabled)");
+          const firstControl = controls[0];
+          const lastControl = controls[controls.length - 1];
+          if (!firstControl) event.preventDefault();
+          else if (event.shiftKey && document.activeElement === firstControl) {
+            event.preventDefault();
+            lastControl.focus();
+          } else if (!event.shiftKey && document.activeElement === lastControl) {
+            event.preventDefault();
+            firstControl.focus();
+          }
+        }}
+        className="m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-2xl overflow-y-auto rounded-[20px] border border-[#E4EAF2] bg-white p-0 shadow-[0_20px_48px_-8px_rgba(11,30,56,0.28)] backdrop:bg-[#0B1E38]/60 backdrop:backdrop-blur-xs"
+      >
+        <div className="flex items-start justify-between gap-4 bg-[#0B1E38] px-6 py-5 text-white sm:px-7">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-sky-200">
+              Mindspire University · Admissions Office
+            </p>
+            <h2 id="admissions-contact-title" className="mt-1 font-display text-2xl font-bold">
+              University contact details
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => closeDialog()}
+            className="rounded-full border border-white/30 bg-white/10 px-3.5 py-1.5 text-sm font-semibold text-white transition hover:bg-white/20"
+          >
+            Close
+          </button>
+        </div>
+
+        <div className="space-y-4 p-6 sm:p-7">
+          <p className="text-sm leading-relaxed text-[#4E627A]">
+            Reach our admissions team in Manila for program checklists, scholarship questions, or scheduled seminar visits.
+          </p>
+
+          <dl className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-2xl border border-[#E4EAF2] bg-[#EEF5FC]/70 p-4">
+              <dt className="text-xs font-semibold uppercase tracking-wide text-[#1D6CE0]">Email</dt>
+              <dd className="mt-1.5 text-sm font-semibold text-[#0F223D]">
+                admissions@mindspire-u.edu.ph
+              </dd>
+              <dd className="mt-0.5 text-xs text-[#4E627A]">Official domain: mindspire-u.edu.ph</dd>
+            </div>
+
+            <div className="rounded-2xl border border-[#E4EAF2] bg-[#EEF5FC]/70 p-4">
+              <dt className="text-xs font-semibold uppercase tracking-wide text-[#1D6CE0]">Telephone (PH)</dt>
+              <dd className="mt-1.5 text-sm font-semibold text-[#0F223D]">+63 (02) 8555-0194</dd>
+              <dd className="mt-0.5 text-xs text-[#4E627A]">Admissions Desk · Local ext. 104</dd>
+            </div>
+
+            <div className="rounded-2xl border border-[#E4EAF2] bg-white p-4 sm:col-span-2">
+              <dt className="text-xs font-semibold uppercase tracking-wide text-[#1D6CE0]">Campus Location</dt>
+              <dd className="mt-1.5 text-sm font-semibold text-[#0F223D]">
+                North Hall, Mindspire University Campus, Ermita, Manila, Philippines
+              </dd>
+              <dd className="mt-0.5 text-xs text-[#4E627A]">1000 Metro Manila · Visitor check-in at Main Gate</dd>
+            </div>
+
+            <div className="rounded-2xl border border-[#E4EAF2] bg-white p-4">
+              <dt className="text-xs font-semibold uppercase tracking-wide text-[#1D6CE0]">Office Hours</dt>
+              <dd className="mt-1.5 text-sm font-semibold text-[#0F223D]">Mon – Fri, 8:00 AM – 5:00 PM</dd>
+              <dd className="mt-0.5 text-xs text-[#4E627A]">Philippine Standard Time (UTC+8)</dd>
+            </div>
+
+            <div className="rounded-2xl border border-[#E4EAF2] bg-white p-4">
+              <dt className="text-xs font-semibold uppercase tracking-wide text-[#1D6CE0]">Campus Visits</dt>
+              <dd className="mt-1.5 text-sm font-semibold text-[#0F223D]">Guided tours &amp; open seminars</dd>
+              <dd className="mt-0.5 text-xs text-[#4E627A]">Saturdays by appointment</dd>
+            </div>
+          </dl>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E4EAF2] pt-4">
             <button
               type="button"
-              onClick={closeDialog}
-              className="inline-flex items-center justify-center rounded-full bg-[#1D6CE0] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#1557BA]"
+              onClick={() => closeDialog()}
+              className="rounded-full border border-[#CBD5E1] bg-white px-5 py-2.5 text-sm font-semibold text-[#4E627A] transition hover:bg-[#F6F8FB]"
             >
-              Back to campus life
+              Back to page
             </button>
+            <InquiryTriggerButton
+              topic="Admissions"
+              label="Send a private inquiry"
+              onBeforeOpen={() => closeDialog(false)}
+              className="inline-flex items-center justify-center rounded-full bg-[#1D6CE0] px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1557BA]"
+            />
           </div>
         </div>
       </dialog>

@@ -11,6 +11,19 @@ export function destinationHref(destination: HomepageDestination) {
   return destination === "Programs" ? "#programs" : "#admissions";
 }
 
+export type ProgramCourse = {
+  id: string;
+  degree: string;
+  title: string;
+  description: string;
+};
+
+export const CORE_PROGRAM_TITLES = ["Computer Science", "Psychology", "Business"] as const;
+export const MAX_EXTRA_PROGRAMS = 9;
+export const PROGRAM_TITLE_LIMIT = 80;
+export const PROGRAM_DEGREE_LIMIT = 80;
+export const PROGRAM_DESCRIPTION_LIMIT = 240;
+
 export type HomepageContent = {
   headline: string;
   tagline: string;
@@ -26,6 +39,7 @@ export type HomepageContent = {
   programCs: string;
   programPsych: string;
   programBusiness: string;
+  extraPrograms: ProgramCourse[];
   campus: string;
   campusPhotoAlt: string;
   portfolioFirst: string;
@@ -43,6 +57,7 @@ export type HomepageContent = {
 };
 
 export type HomepageContentKey = keyof HomepageContent;
+export type HomepageScalarKey = Exclude<HomepageContentKey, "extraPrograms">;
 
 export type HomepageSectionId =
   | "welcome"
@@ -54,7 +69,7 @@ export type HomepageSectionId =
   | "faq";
 
 export type HomepageFieldMeta = {
-  key: HomepageContentKey;
+  key: HomepageScalarKey;
   label: string;
   kind: "text" | "textarea" | "destination";
   maxLength?: number;
@@ -155,6 +170,7 @@ export const DEFAULT_HOMEPAGE_CONTENT: HomepageContent = {
   programCs: "Design dependable software, audit failure modes in lab critiques, and build public-interest tools.",
   programPsych: "Run empirical studies, challenge behavioral assumptions, and communicate findings clearly to families.",
   programBusiness: "Evaluate real organizational tradeoffs with transparent models, case debates, and field capstones.",
+  extraPrograms: [],
   campus: "In weekly seminars and labs, students make a claim, show their evidence and revise their work with classmates and faculty.",
   campusPhotoAlt: "Students comparing class schedules in a seminar.",
   portfolioFirst: "Our bus is full every morning. We need another bus.",
@@ -172,6 +188,8 @@ export const DEFAULT_HOMEPAGE_CONTENT: HomepageContent = {
 };
 
 const ALL_KEYS = Object.keys(DEFAULT_HOMEPAGE_CONTENT) as HomepageContentKey[];
+const SCALAR_KEYS = ALL_KEYS.filter((key): key is HomepageScalarKey => key !== "extraPrograms");
+const PROGRAM_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
 
 function hasDisallowedControlChars(text: string, allowNewlines: boolean) {
   return Array.from(text).some(character => {
@@ -179,6 +197,34 @@ function hasDisallowedControlChars(text: string, allowNewlines: boolean) {
     if (allowNewlines && (code === 10 || code === 13)) return false;
     return code < 32 || code === 127;
   });
+}
+
+function normalizeExtraPrograms(raw: unknown): ProgramCourse[] {
+  if (!Array.isArray(raw)) return [];
+  const seenIds = new Set<string>();
+  const seenTitles = new Set<string>(["admissions", ...CORE_PROGRAM_TITLES.map(title => title.toLowerCase())]);
+  const courses: ProgramCourse[] = [];
+  for (let index = 0; index < raw.length && courses.length < MAX_EXTRA_PROGRAMS; index += 1) {
+    const entry = raw[index];
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const record = entry as Record<string, unknown>;
+    const rawId = typeof record.id === "string" && PROGRAM_ID_PATTERN.test(record.id.trim())
+      ? record.id.trim()
+      : `course-${index + 1}`;
+    const title = typeof record.title === "string" ? record.title.trim() : "";
+    const degree = typeof record.degree === "string" ? record.degree.trim() : "";
+    const description = typeof record.description === "string" ? record.description.trim() : "";
+    if (!title || !degree || !description) continue;
+    if (seenIds.has(rawId) || seenTitles.has(title.toLowerCase())) continue;
+    seenIds.add(rawId);
+    seenTitles.add(title.toLowerCase());
+    courses.push({ id: rawId, degree, title, description });
+  }
+  return courses;
+}
+
+export function allHomepageProgramTitles(content: HomepageContent): string[] {
+  return [...CORE_PROGRAM_TITLES, ...content.extraPrograms.map(course => course.title)];
 }
 
 export function validateButtonAction(labelValue: unknown, destinationValue: unknown, fieldPrefix = "Button") {
@@ -199,10 +245,10 @@ export function validateButtonAction(labelValue: unknown, destinationValue: unkn
 }
 
 export function normalizeHomepageContent(headline: string, rawContent: unknown): HomepageContent {
-  const result: HomepageContent = { ...DEFAULT_HOMEPAGE_CONTENT };
+  const result: HomepageContent = { ...DEFAULT_HOMEPAGE_CONTENT, extraPrograms: [] };
   if (rawContent && typeof rawContent === "object" && !Array.isArray(rawContent)) {
     const source = rawContent as Record<string, unknown>;
-    for (const key of ALL_KEYS) {
+    for (const key of SCALAR_KEYS) {
       const value = source[key];
       if (key === "welcomeButtonDestination" || key === "admissionsButtonDestination") {
         if (isHomepageDestination(value)) result[key] = value;
@@ -210,6 +256,7 @@ export function normalizeHomepageContent(headline: string, rawContent: unknown):
         result[key] = value;
       }
     }
+    result.extraPrograms = normalizeExtraPrograms(source.extraPrograms);
   }
   result.headline = headline;
   return result;
@@ -304,17 +351,115 @@ export function validateHomepageContent(value: unknown): HomepageContentValidati
     };
   }
 
+  const rawExtra = input.extraPrograms;
+  const cleanedExtra: ProgramCourse[] = [];
+  if (rawExtra !== undefined) {
+    if (!Array.isArray(rawExtra)) {
+      return { valid: false, message: "Programs: Additional program courses must be a list.", field: "extraPrograms", section: "programs" };
+    }
+    if (rawExtra.length > MAX_EXTRA_PROGRAMS) {
+      return {
+        valid: false,
+        message: `Programs: You can add up to ${MAX_EXTRA_PROGRAMS} additional program courses.`,
+        field: "extraPrograms",
+        section: "programs",
+      };
+    }
+    const seenIds = new Set<string>();
+    const seenTitles = new Set<string>(["admissions", ...CORE_PROGRAM_TITLES.map(title => title.toLowerCase())]);
+    for (let index = 0; index < rawExtra.length; index += 1) {
+      const entry = rawExtra[index];
+      const labelPrefix = `Programs (Course ${index + 1})`;
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+        return { valid: false, message: `${labelPrefix}: Course details are invalid.`, field: "extraPrograms", section: "programs" };
+      }
+      const record = entry as Record<string, unknown>;
+      if (Object.keys(record).some(key => !["id", "degree", "title", "description"].includes(key))) {
+        return { valid: false, message: `${labelPrefix}: Course contains unrecognized fields.`, field: "extraPrograms", section: "programs" };
+      }
+      const id = typeof record.id === "string" ? record.id.trim() : "";
+      if (!PROGRAM_ID_PATTERN.test(id) || seenIds.has(id)) {
+        return { valid: false, message: `${labelPrefix}: Course identifier is invalid or duplicated.`, field: "extraPrograms", section: "programs" };
+      }
+      seenIds.add(id);
+
+      if (typeof record.title !== "string" || !record.title.trim()) {
+        return { valid: false, message: `${labelPrefix}: Program title is required.`, field: "extraPrograms", section: "programs" };
+      }
+      const title = record.title.trim();
+      if (Array.from(title).length > PROGRAM_TITLE_LIMIT) {
+        return {
+          valid: false,
+          message: `${labelPrefix}: Program title must be ${PROGRAM_TITLE_LIMIT} characters or fewer.`,
+          field: "extraPrograms",
+          section: "programs",
+        };
+      }
+      if (hasDisallowedControlChars(title, false)) {
+        return { valid: false, message: `${labelPrefix}: Program title must be a single line of text.`, field: "extraPrograms", section: "programs" };
+      }
+      if (seenTitles.has(title.toLowerCase())) {
+        return {
+          valid: false,
+          message: `${labelPrefix}: "${title}" is already listed as a program or reserved topic.`,
+          field: "extraPrograms",
+          section: "programs",
+        };
+      }
+      seenTitles.add(title.toLowerCase());
+
+      if (typeof record.degree !== "string" || !record.degree.trim()) {
+        return { valid: false, message: `${labelPrefix}: Degree & focus label is required.`, field: "extraPrograms", section: "programs" };
+      }
+      const degree = record.degree.trim();
+      if (Array.from(degree).length > PROGRAM_DEGREE_LIMIT) {
+        return {
+          valid: false,
+          message: `${labelPrefix}: Degree & focus label must be ${PROGRAM_DEGREE_LIMIT} characters or fewer.`,
+          field: "extraPrograms",
+          section: "programs",
+        };
+      }
+      if (hasDisallowedControlChars(degree, false)) {
+        return { valid: false, message: `${labelPrefix}: Degree & focus label must be a single line of text.`, field: "extraPrograms", section: "programs" };
+      }
+
+      if (typeof record.description !== "string" || !record.description.trim()) {
+        return { valid: false, message: `${labelPrefix}: Program description is required.`, field: "extraPrograms", section: "programs" };
+      }
+      const description = record.description.trim();
+      if (Array.from(description).length > PROGRAM_DESCRIPTION_LIMIT) {
+        return {
+          valid: false,
+          message: `${labelPrefix}: Program description must be ${PROGRAM_DESCRIPTION_LIMIT} characters or fewer.`,
+          field: "extraPrograms",
+          section: "programs",
+        };
+      }
+      if (hasDisallowedControlChars(description, true)) {
+        return { valid: false, message: `${labelPrefix}: Program description contains invalid characters.`, field: "extraPrograms", section: "programs" };
+      }
+
+      cleanedExtra.push({ id, degree, title, description });
+    }
+  }
+  cleaned.extraPrograms = cleanedExtra;
+
   return { valid: true, content: cleaned as HomepageContent };
 }
 
 export type HomepageFieldDiff = {
   sectionId: HomepageSectionId;
   sectionTitle: string;
-  key: HomepageContentKey;
+  key: string;
   label: string;
   before: string;
   after: string;
 };
+
+function formatProgramSummary(course: ProgramCourse) {
+  return `${course.title} (${course.degree})\n${course.description}`;
+}
 
 export function diffHomepageContent(proposed: HomepageContent, baseline: HomepageContent | null): HomepageFieldDiff[] {
   const diffs: HomepageFieldDiff[] = [];
@@ -334,10 +479,56 @@ export function diffHomepageContent(proposed: HomepageContent, baseline: Homepag
       }
     }
   }
+
+  const basePrograms = baseline?.extraPrograms ?? [];
+  const baseById = new Map(basePrograms.map(course => [course.id, course]));
+  const seenIds = new Set<string>();
+
+  for (const course of proposed.extraPrograms) {
+    seenIds.add(course.id);
+    const previous = baseById.get(course.id);
+    const afterText = formatProgramSummary(course);
+    if (!previous) {
+      diffs.push({
+        sectionId: "programs",
+        sectionTitle: "Programs",
+        key: `extraProgram:${course.id}`,
+        label: `Added program course: ${course.title || "Untitled course"}`,
+        before: "Not listed",
+        after: afterText,
+      });
+    } else {
+      const beforeText = formatProgramSummary(previous);
+      if (beforeText !== afterText) {
+        diffs.push({
+          sectionId: "programs",
+          sectionTitle: "Programs",
+          key: `extraProgram:${course.id}`,
+          label: `Program course: ${course.title || previous.title}`,
+          before: beforeText,
+          after: afterText,
+        });
+      }
+    }
+  }
+
+  for (const previous of basePrograms) {
+    if (seenIds.has(previous.id)) continue;
+    diffs.push({
+      sectionId: "programs",
+      sectionTitle: "Programs",
+      key: `extraProgram:${previous.id}`,
+      label: `Removed program course: ${previous.title}`,
+      before: formatProgramSummary(previous),
+      after: "Removed",
+    });
+  }
+
   return diffs;
 }
 
-export function findFieldSection(key: HomepageContentKey): HomepageSectionId {
+export function findFieldSection(key: HomepageContentKey | string): HomepageSectionId {
+  if (key === "extraPrograms" || key.startsWith("extraProgram:")) return "programs";
   for (const section of HOMEPAGE_SECTIONS) {
     if (section.fields.some(field => field.key === key)) return section.id;
   }

@@ -2,14 +2,19 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { AnnouncementBody } from "@/components/announcement-body";
+import { hasAnnouncementFullContent } from "@/features/announcements/rich-text";
 import {
   ANNOUNCEMENT_SUMMARY_LIMIT,
   ANNOUNCEMENT_TITLE_LIMIT,
   announcementStatusLabel,
+  MAX_ACTIVE_ANNOUNCEMENTS,
   validateAnnouncementContent,
 } from "@/features/announcements/rules";
 import { reviewReasonLimit, validateReviewReason } from "@/features/homepage/revision";
 import type { StaffAnnouncementItem } from "@/server/announcements/service";
+import { AnnouncementRichEditor } from "./announcement-rich-editor";
+import { StatusPill, toneForStatus } from "./status-pill";
 
 function formatTime(value: string) {
   return new Date(value).toLocaleString("en-SG", {
@@ -33,6 +38,8 @@ type EditorDraftState = {
   version?: number;
   title: string;
   summary: string;
+  fullContent: string;
+  revertNote?: { actorName: string; reason: string; createdAt: string } | null;
 };
 
 type DialogAction =
@@ -61,14 +68,31 @@ export function AnnouncementsScreen({
   const [dialogError, setDialogError] = useState("");
   const [pending, setPending] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
+  const [limitPopupOpen, setLimitPopupOpen] = useState(false);
+  const [limitPopupContext, setLimitPopupContext] = useState<"create" | "publish">("create");
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const limitDialogRef = useRef<HTMLDialogElement>(null);
+
+  const liveCount = items.filter(item => Boolean(item.liveRevisionId && !item.withdrawnAt)).length;
+  const atMaxLiveLimit = liveCount >= MAX_ACTIVE_ANNOUNCEMENTS;
 
   useEffect(() => {
-    if (!dialogAction) return;
+    if (!dialogAction && !limitPopupOpen) return;
     const previous = document.documentElement.style.overflow;
     document.documentElement.style.overflow = "hidden";
     return () => { document.documentElement.style.overflow = previous; };
-  }, [dialogAction]);
+  }, [dialogAction, limitPopupOpen]);
+
+  function openLimitPopup(context: "create" | "publish") {
+    setLimitPopupContext(context);
+    setLimitPopupOpen(true);
+    limitDialogRef.current?.showModal();
+  }
+
+  function closeLimitPopup() {
+    limitDialogRef.current?.close();
+    setLimitPopupOpen(false);
+  }
 
   const filtered = items.filter(item => {
     if (filter === "homepage") return item.isOnHomepage;
@@ -93,7 +117,7 @@ export function AnnouncementsScreen({
   async function saveNotice(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!editorState || pending) return;
-    const checked = validateAnnouncementContent(editorState.title, editorState.summary);
+    const checked = validateAnnouncementContent(editorState.title, editorState.summary, editorState.fullContent);
     if (!checked.valid) {
       setEditorError(checked.message);
       return;
@@ -104,21 +128,27 @@ export function AnnouncementsScreen({
     try {
       const endpoint = editorState.mode === "create" ? "/api/staff/announcements" : "/api/staff/announcements/draft";
       const payload = editorState.mode === "create"
-        ? { title: editorState.title, summary: editorState.summary }
+        ? { title: editorState.title, summary: editorState.summary, fullContent: editorState.fullContent }
         : {
             announcementId: editorState.announcementId,
             revisionId: editorState.revisionId,
             version: editorState.version,
             title: editorState.title,
             summary: editorState.summary,
+            fullContent: editorState.fullContent,
           };
       const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const result: { message?: string } = await response.json();
+      const result: { message?: string; code?: string } = await response.json();
       if (!response.ok) {
+        if (result.code === "MAX_ACTIVE_ANNOUNCEMENTS") {
+          setEditorState(null);
+          openLimitPopup("create");
+          return;
+        }
         setEditorError(result.message || "Could not save the announcement draft.");
         return;
       }
@@ -157,6 +187,7 @@ export function AnnouncementsScreen({
         version: result.version,
         title: item.latest.title,
         summary: item.latest.summary,
+        fullContent: item.latest.fullContent,
       });
       setEditorError("");
       router.refresh();
@@ -235,8 +266,14 @@ export function AnnouncementsScreen({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      const result: { message?: string; field?: string } = await response.json();
+      const result: { message?: string; field?: string; code?: string } = await response.json();
       if (!response.ok) {
+        if (result.code === "MAX_ACTIVE_ANNOUNCEMENTS") {
+          dialogRef.current?.close();
+          setDialogAction(null);
+          openLimitPopup("publish");
+          return;
+        }
         if (response.status === 400 && result.field === "reason") {
           setReasonError(result.message || "Enter a reason before continuing.");
         } else {
@@ -264,7 +301,7 @@ export function AnnouncementsScreen({
   }
 
   return (
-    <div className="mt-8 space-y-6">
+    <div className="mt-6 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div role="group" aria-label="Filter announcements" className="flex flex-wrap gap-2">
           {([
@@ -277,53 +314,87 @@ export function AnnouncementsScreen({
               type="button"
               aria-pressed={filter === key}
               onClick={() => setFilter(key)}
-              className="border border-neutral-400 px-4 py-2 text-sm font-semibold aria-pressed:bg-neutral-900 aria-pressed:text-white"
+              className="rounded-full border border-[#E4E7EC] bg-white px-4 py-1.5 text-sm font-medium text-[#4B5565] transition hover:bg-[#F1F3F6] aria-pressed:border-[#1E3A5F] aria-pressed:bg-[#1E3A5F] aria-pressed:text-white"
             >
               {label}
             </button>
           ))}
         </div>
 
-        {canEdit && (
-          <button
-            type="button"
-            onClick={() => {
-              setEditorError("");
-              setEditorState({ mode: "create", title: "", summary: "" });
-            }}
-            className="bg-neutral-900 px-4 py-2.5 text-sm font-semibold text-white"
-          >
-            New notice
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-3">
+          <StatusPill
+            label={`Running live: ${liveCount} / ${MAX_ACTIVE_ANNOUNCEMENTS}`}
+            tone={atMaxLiveLimit ? "review" : "live"}
+          />
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => {
+                if (atMaxLiveLimit) {
+                  openLimitPopup("create");
+                  return;
+                }
+                setEditorError("");
+                setEditorState({ mode: "create", title: "", summary: "", fullContent: "" });
+              }}
+              className="rounded-[10px] bg-[#1E3A5F] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#152B47]"
+            >
+              New notice
+            </button>
+          )}
+        </div>
       </div>
 
-      <p className="text-sm text-neutral-600">
+      <p className="text-xs text-[#697586]">
         {filter === "homepage"
-          ? "The newest three published notices by release time (ties broken by ID) appear on the homepage."
+          ? `Up to ${MAX_ACTIVE_ANNOUNCEMENTS} published notices appear on the homepage (newest first, ties broken by ID).`
           : filter === "withdrawn"
             ? "Withdrawn notices are removed from all public views while preserving their withdrawal reason."
-            : "Draft → In review → Approved → Published. Approval keeps public notices unchanged until Publish now."}
+            : `Draft → In review → Approved → Published. Up to ${MAX_ACTIVE_ANNOUNCEMENTS} announcements can run live at once.`}
       </p>
 
       {statusMessage && (
-        <p role="status" className="border border-neutral-500 bg-neutral-100 p-4 text-sm font-medium">
+        <p role="status" className="rounded-xl border border-[#E4E7EC] bg-white p-4 text-sm font-medium text-[#162032] shadow-xs">
           {statusMessage}
         </p>
       )}
 
       {editorState && canEdit && (
-        <form onSubmit={saveNotice} noValidate className="border border-neutral-500 bg-neutral-50 p-5 space-y-4">
-          <div className="flex items-center justify-between gap-4">
-            <h2 className="text-lg font-semibold">
+        <form
+          onSubmit={saveNotice}
+          noValidate
+          className="space-y-4 rounded-2xl border-[1.5px] border-[#1E3A5F] bg-white p-6 shadow-[0_10px_28px_-4px_rgba(15,34,61,0.08)]"
+        >
+          <div className="flex items-center justify-between gap-4 border-b border-[#E4E7EC] pb-3.5">
+            <h2 className="font-display text-lg font-semibold text-[#162032]">
               {editorState.mode === "create" ? "New announcement draft" : "Edit announcement draft"}
             </h2>
-            <button type="button" disabled={pending} onClick={() => setEditorState(null)} className="border border-neutral-400 bg-white px-3 py-1.5 text-sm font-medium">
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => setEditorState(null)}
+              className="rounded-[10px] border border-[#CBD2DC] bg-white px-3 py-1.5 text-xs font-semibold text-[#162032] transition hover:bg-[#F7F8FA]"
+            >
               Cancel
             </button>
           </div>
+          {editorState.revertNote && (
+            <div className="rounded-xl border border-[#863846]/30 bg-[#F7ECEE]/55 p-3.5">
+              <p className="text-xs font-semibold uppercase tracking-wide text-[#863846]">
+                Sent back by {editorState.revertNote.actorName}
+              </p>
+              <p className="mt-1 whitespace-pre-wrap wrap-anywhere text-sm font-medium text-[#162032]">
+                {editorState.revertNote.reason}
+              </p>
+            </div>
+          )}
           <div>
-            <label htmlFor="notice-title" className="block text-sm font-semibold">Title</label>
+            <div className="flex items-baseline justify-between gap-2">
+              <label htmlFor="notice-title" className="block text-sm font-semibold text-[#162032]">Title</label>
+              <p className="text-xs text-[#697586]">
+                {Array.from(editorState.title.trim()).length} / {ANNOUNCEMENT_TITLE_LIMIT} characters
+              </p>
+            </div>
             <input
               id="notice-title"
               name="title"
@@ -331,14 +402,16 @@ export function AnnouncementsScreen({
               value={editorState.title}
               disabled={pending}
               onChange={event => { setEditorState(prev => prev ? { ...prev, title: event.target.value } : null); setEditorError(""); }}
-              className="mt-2 w-full border border-neutral-400 bg-white px-3 py-2.5 text-base"
+              className="mt-1.5 w-full rounded-[10px] border border-[#CBD2DC] bg-white px-3.5 py-2.5 text-base text-[#162032] outline-none transition focus:border-[#1E3A5F] focus:ring-2 focus:ring-[#1E3A5F]/15"
             />
-            <p className="mt-1 text-xs text-neutral-600">
-              {Array.from(editorState.title.trim()).length} / {ANNOUNCEMENT_TITLE_LIMIT} characters
-            </p>
           </div>
           <div>
-            <label htmlFor="notice-summary" className="block text-sm font-semibold">Summary</label>
+            <div className="flex items-baseline justify-between gap-2">
+              <label htmlFor="notice-summary" className="block text-sm font-semibold text-[#162032]">Summary</label>
+              <p className="text-xs text-[#697586]">
+                {Array.from(editorState.summary.trim()).length} / {ANNOUNCEMENT_SUMMARY_LIMIT} characters
+              </p>
+            </div>
             <textarea
               id="notice-summary"
               name="summary"
@@ -346,15 +419,24 @@ export function AnnouncementsScreen({
               value={editorState.summary}
               disabled={pending}
               onChange={event => { setEditorState(prev => prev ? { ...prev, summary: event.target.value } : null); setEditorError(""); }}
-              className="mt-2 w-full border border-neutral-400 bg-white p-3 text-base"
+              className="mt-1.5 w-full rounded-[10px] border border-[#CBD2DC] bg-white p-3.5 text-base text-[#162032] outline-none transition focus:border-[#1E3A5F] focus:ring-2 focus:ring-[#1E3A5F]/15"
             />
-            <p className="mt-1 text-xs text-neutral-600">
-              {Array.from(editorState.summary.trim()).length} / {ANNOUNCEMENT_SUMMARY_LIMIT} characters
-            </p>
           </div>
-          {editorError && <p role="alert" className="text-sm font-semibold">{editorError}</p>}
+          <AnnouncementRichEditor
+            value={editorState.fullContent}
+            disabled={pending}
+            onChange={html => {
+              setEditorState(prev => (prev ? { ...prev, fullContent: html } : null));
+              setEditorError("");
+            }}
+          />
+          {editorError && <p role="alert" className="text-sm font-medium text-[#863846]">{editorError}</p>}
           <div className="flex flex-wrap gap-3">
-            <button type="submit" disabled={pending} className="bg-neutral-900 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
+            <button
+              type="submit"
+              disabled={pending}
+              className="rounded-[10px] bg-[#1E3A5F] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#152B47] disabled:opacity-50"
+            >
               {pending ? "Saving…" : "Save draft"}
             </button>
           </div>
@@ -362,42 +444,66 @@ export function AnnouncementsScreen({
       )}
 
       {filtered.length ? (
-        <ul className="space-y-4">
+        <ul className="space-y-3.5">
           {filtered.map(item => {
             const latest = item.latest;
-            const statusText = announcementStatusLabel(latest.status, item.liveRevisionId === latest.id);
+            const isLive = item.liveRevisionId === latest.id;
+            const statusText = announcementStatusLabel(latest.status, isLive);
             const hasSeparateLive = Boolean(item.live && item.live.id !== latest.id);
             return (
-              <li key={item.id} className="border border-neutral-300 p-5">
+              <li
+                key={item.id}
+                className="rounded-2xl border border-[#E4E7EC] bg-white p-5 shadow-[0_2px_12px_rgba(15,34,61,0.04)]"
+              >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <h3 className="text-lg font-semibold">{latest.title}</h3>
-                    <p className="mt-1 text-xs text-neutral-600">
+                    <h3 className="font-display text-base font-semibold text-[#162032]">{latest.title}</h3>
+                    <p className="mt-1 text-xs text-[#697586]">
                       Revision {latest.number} · Version {latest.version} · Updated {formatTime(latest.updatedAt)}
                       {item.isOnHomepage ? " · Shown on homepage" : ""}
                     </p>
                   </div>
-                  <span className={`px-2.5 py-1 text-xs font-semibold ${item.liveRevisionId === latest.id ? "bg-neutral-900 text-white" : "bg-neutral-200 text-neutral-900"}`}>
-                    {statusText}
-                  </span>
+                  <StatusPill label={statusText} tone={toneForStatus(latest.status, isLive)} />
                 </div>
 
-                <p className="mt-3 whitespace-pre-wrap wrap-anywhere text-sm text-neutral-800">{latest.summary}</p>
+                <p className="mt-2.5 whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-[#4B5565]">
+                  {latest.summary}
+                </p>
+
+                {hasAnnouncementFullContent(latest.fullContent) && (
+                  <details
+                    open={latest.status === "IN_REVIEW" || latest.status === "APPROVED"}
+                    className="mt-3 rounded-xl border border-[#E4E7EC] bg-[#F7F8FA] px-4 py-3"
+                  >
+                    <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wide text-[#1E3A5F]">
+                      Full information preview
+                    </summary>
+                    <div className="mt-3 rounded-[10px] border border-[#E4E7EC] bg-white p-4">
+                      <AnnouncementBody html={latest.fullContent} mode="staff" />
+                    </div>
+                  </details>
+                )}
 
                 {hasSeparateLive && item.live && (
-                  <p className="mt-3 border-l-2 border-neutral-400 bg-neutral-100 p-2.5 text-xs text-neutral-700">
-                    Currently live: {item.live.title} — {item.live.summary}
+                  <p className="mt-3 rounded-[10px] border border-[#E4E7EC] bg-[#F7F8FA] px-3.5 py-2.5 text-xs text-[#4B5565]">
+                    <span className="font-semibold text-[#162032]">Currently live:</span> {item.live.title} — {item.live.summary}
                   </p>
                 )}
 
                 {latest.feedback && (
-                  <p className="mt-3 border-l-2 border-neutral-600 bg-neutral-100 p-2.5 text-sm">
+                  <p className="mt-3 rounded-[10px] border border-[#863846]/25 bg-[#F7ECEE]/55 px-3.5 py-2.5 text-xs text-[#863846]">
                     <strong>Reviewer feedback ({latest.feedback.actorName}):</strong> {latest.feedback.reason}
                   </p>
                 )}
 
+                {latest.revertNote && (
+                  <p className="mt-3 rounded-[10px] border border-[#863846]/25 bg-[#F7ECEE]/55 px-3.5 py-2.5 text-xs text-[#863846]">
+                    <strong>Sent back from History ({latest.revertNote.actorName}):</strong> {latest.revertNote.reason}
+                  </p>
+                )}
+
                 {item.lastWithdrawal && (
-                  <p className="mt-3 border-l-2 border-neutral-600 bg-neutral-100 p-2.5 text-sm">
+                  <p className="mt-3 rounded-[10px] border border-[#863846]/25 bg-[#F7ECEE]/55 px-3.5 py-2.5 text-xs text-[#863846]">
                     <strong>Withdrawn by {item.lastWithdrawal.actorName}:</strong> {item.lastWithdrawal.reason} ({formatTime(item.lastWithdrawal.createdAt)})
                   </p>
                 )}
@@ -416,16 +522,18 @@ export function AnnouncementsScreen({
                             version: latest.version,
                             title: latest.title,
                             summary: latest.summary,
+                            fullContent: latest.fullContent,
+                            revertNote: latest.revertNote,
                           });
                         }}
-                        className="border border-neutral-400 px-3 py-2 text-sm font-medium"
+                        className="rounded-[10px] border border-[#CBD2DC] bg-white px-3.5 py-2 text-xs font-semibold text-[#162032] transition hover:bg-[#F7F8FA]"
                       >
                         Edit draft
                       </button>
                       <button
                         type="button"
                         onClick={() => openAction({ kind: "submit", item })}
-                        className="bg-neutral-900 px-4 py-2 text-sm font-semibold text-white"
+                        className="rounded-[10px] bg-[#1E3A5F] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#152B47]"
                       >
                         Submit for review
                       </button>
@@ -436,7 +544,7 @@ export function AnnouncementsScreen({
                       type="button"
                       disabled={pending}
                       onClick={() => startNewDraft(item, false)}
-                      className="border border-neutral-400 px-3 py-2 text-sm font-medium"
+                      className="rounded-[10px] border border-[#CBD2DC] bg-white px-3.5 py-2 text-xs font-semibold text-[#162032] transition hover:bg-[#F7F8FA]"
                     >
                       Edit as draft
                     </button>
@@ -446,7 +554,7 @@ export function AnnouncementsScreen({
                       type="button"
                       disabled={pending}
                       onClick={() => startNewDraft(item, true)}
-                      className="border border-neutral-400 px-3 py-2 text-sm font-medium"
+                      className="rounded-[10px] border border-[#CBD2DC] bg-white px-3.5 py-2 text-xs font-semibold text-[#162032] transition hover:bg-[#F7F8FA]"
                     >
                       Replace with new draft
                     </button>
@@ -457,14 +565,14 @@ export function AnnouncementsScreen({
                       <button
                         type="button"
                         onClick={() => openAction({ kind: "requestChanges", item })}
-                        className="border border-neutral-500 px-3 py-2 text-sm font-semibold"
+                        className="rounded-[10px] border border-[#CBD2DC] bg-white px-3.5 py-2 text-xs font-semibold text-[#863846] transition hover:bg-[#F7ECEE]/50"
                       >
                         Request changes
                       </button>
                       <button
                         type="button"
                         onClick={() => openAction({ kind: "approve", item })}
-                        className="bg-neutral-900 px-4 py-2 text-sm font-semibold text-white"
+                        className="rounded-[10px] bg-[#1E3A5F] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#152B47]"
                       >
                         Approve
                       </button>
@@ -473,8 +581,14 @@ export function AnnouncementsScreen({
                   {canReview && latest.status === "APPROVED" && (
                     <button
                       type="button"
-                      onClick={() => openAction({ kind: "publish", item, operationId: newOperationId() })}
-                      className="bg-neutral-900 px-4 py-2 text-sm font-semibold text-white"
+                      onClick={() => {
+                        if (!item.liveRevisionId && atMaxLiveLimit) {
+                          openLimitPopup("publish");
+                          return;
+                        }
+                        openAction({ kind: "publish", item, operationId: newOperationId() });
+                      }}
+                      className="rounded-[10px] bg-[#1E3A5F] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#152B47]"
                     >
                       Publish now
                     </button>
@@ -483,7 +597,7 @@ export function AnnouncementsScreen({
                     <button
                       type="button"
                       onClick={() => openAction({ kind: "withdraw", item })}
-                      className="border border-neutral-700 px-3 py-2 text-sm font-semibold"
+                      className="rounded-[10px] border border-[#CBD2DC] bg-white px-3.5 py-2 text-xs font-semibold text-[#863846] transition hover:bg-[#F7ECEE]/50"
                     >
                       Withdraw
                     </button>
@@ -494,7 +608,7 @@ export function AnnouncementsScreen({
           })}
         </ul>
       ) : (
-        <p className="border border-neutral-300 p-5 text-sm text-neutral-600">
+        <p className="rounded-2xl border border-[#E4E7EC] bg-white p-6 text-sm text-[#697586]">
           No matching notices. When no notices are live, the public homepage hides the Announcements section.
         </p>
       )}
@@ -505,11 +619,30 @@ export function AnnouncementsScreen({
         onClose={() => setDialogAction(null)}
         onCancel={event => { if (pending) event.preventDefault(); }}
         onClick={event => { if (!pending && event.target === event.currentTarget) closeAction(); }}
-        className="m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-xl overflow-y-auto border border-neutral-400 bg-white p-6 backdrop:bg-black/40 sm:p-8"
+        className="m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-xl overflow-y-auto rounded-[20px] border border-[#E4E7EC] bg-white p-6 shadow-[0_20px_48px_-8px_rgba(15,34,61,0.22)] backdrop:bg-[#162032]/45 backdrop:backdrop-blur-xs sm:p-8"
       >
         {dialogAction && (
           <form onSubmit={confirmDialogAction} noValidate className="space-y-4">
-            <h2 id="notice-dialog-title" className="text-2xl font-semibold">
+            <StatusPill
+              label={
+                dialogAction.kind === "withdraw"
+                  ? "Immediate reviewer action"
+                  : dialogAction.kind === "requestChanges"
+                    ? "Return for revision"
+                    : dialogAction.kind === "publish"
+                      ? "Explicit release confirmation"
+                      : "Editorial action"
+              }
+              tone={
+                dialogAction.kind === "withdraw" || dialogAction.kind === "requestChanges"
+                  ? "changes"
+                  : dialogAction.kind === "publish" || dialogAction.kind === "approve"
+                    ? "approved"
+                    : "review"
+              }
+            />
+
+            <h2 id="notice-dialog-title" className="font-display text-2xl font-bold text-[#162032]">
               {dialogAction.kind === "submit"
                 ? "Submit notice for review?"
                 : dialogAction.kind === "approve"
@@ -521,8 +654,8 @@ export function AnnouncementsScreen({
                       : "Withdraw this notice immediately?"}
             </h2>
 
-            <p className="text-sm font-semibold">{dialogAction.item.latest.title}</p>
-            <p className="text-sm text-neutral-700">
+            <p className="text-sm font-semibold text-[#162032]">{dialogAction.item.latest.title}</p>
+            <p className="text-sm leading-relaxed text-[#4B5565]">
               {dialogAction.kind === "submit"
                 ? "Submission locks this draft for reviewer inspection. Public notices stay unchanged."
                 : dialogAction.kind === "approve"
@@ -536,7 +669,14 @@ export function AnnouncementsScreen({
 
             {(dialogAction.kind === "requestChanges" || dialogAction.kind === "withdraw") && (
               <div>
-                <label htmlFor="notice-reason" className="block text-sm font-semibold">Reason (required)</label>
+                <div className="flex items-baseline justify-between gap-2">
+                  <label htmlFor="notice-reason" className="block text-sm font-semibold text-[#162032]">
+                    Reason (required)
+                  </label>
+                  <p className="text-xs text-[#697586]">
+                    {Array.from(reason.trim()).length} / {reviewReasonLimit} characters
+                  </p>
+                </div>
                 <textarea
                   id="notice-reason"
                   name="reason"
@@ -544,22 +684,36 @@ export function AnnouncementsScreen({
                   value={reason}
                   disabled={pending}
                   onChange={event => { setReason(event.target.value); setReasonError(""); }}
-                  className="mt-2 w-full border border-neutral-400 p-3 text-sm"
+                  className={`mt-1.5 w-full rounded-[10px] border bg-white p-3 text-sm text-[#162032] outline-none transition focus:ring-2 ${
+                    reasonError
+                      ? "border-[#863846] focus:border-[#863846] focus:ring-[#863846]/15"
+                      : "border-[#CBD2DC] focus:border-[#1E3A5F] focus:ring-[#1E3A5F]/15"
+                  }`}
                 />
-                <p className="mt-1 text-xs text-neutral-600">
-                  {Array.from(reason.trim()).length} / {reviewReasonLimit} characters
-                </p>
-                {reasonError && <p role="alert" className="mt-2 text-sm font-semibold">{reasonError}</p>}
+                {reasonError && <p role="alert" className="mt-2 text-sm font-medium text-[#863846]">{reasonError}</p>}
               </div>
             )}
 
-            {dialogError && <p role="alert" className="text-sm font-semibold">{dialogError}</p>}
+            {dialogError && <p role="alert" className="text-sm font-medium text-[#863846]">{dialogError}</p>}
 
             <div className="flex flex-wrap gap-3 pt-2">
-              <button type="button" disabled={pending} onClick={closeAction} className="flex-1 border border-neutral-500 px-4 py-3 text-sm font-semibold disabled:opacity-50">
+              <button
+                type="button"
+                disabled={pending}
+                onClick={closeAction}
+                className="flex-1 rounded-[10px] border border-[#CBD2DC] bg-white px-4 py-2.5 text-sm font-semibold text-[#162032] transition hover:bg-[#F7F8FA] disabled:opacity-50"
+              >
                 Cancel
               </button>
-              <button type="submit" disabled={pending} className="flex-1 bg-neutral-900 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">
+              <button
+                type="submit"
+                disabled={pending}
+                className={`flex-1 rounded-[10px] px-4 py-2.5 text-sm font-semibold transition disabled:opacity-50 ${
+                  dialogAction.kind === "withdraw"
+                    ? "border border-[#863846] bg-[#863846] text-white hover:bg-[#702D3A]"
+                    : "bg-[#1E3A5F] text-white hover:bg-[#152B47]"
+                }`}
+              >
                 {pending
                   ? "Working…"
                   : dialogAction.kind === "submit"
@@ -575,6 +729,45 @@ export function AnnouncementsScreen({
             </div>
           </form>
         )}
+      </dialog>
+
+      <dialog
+        ref={limitDialogRef}
+        aria-labelledby="notice-limit-dialog-title"
+        onClose={() => setLimitPopupOpen(false)}
+        onClick={event => { if (event.target === event.currentTarget) closeLimitPopup(); }}
+        className="m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-md overflow-y-auto rounded-[20px] border border-[#E4E7EC] bg-white p-6 shadow-[0_20px_48px_-8px_rgba(15,34,61,0.22)] backdrop:bg-[#162032]/45 backdrop:backdrop-blur-xs sm:p-7"
+      >
+        <div className="space-y-4">
+          <StatusPill label={`Limit reached · ${liveCount} / ${MAX_ACTIVE_ANNOUNCEMENTS} live`} tone="changes" />
+          <h2 id="notice-limit-dialog-title" className="font-display text-xl font-bold text-[#162032]">
+            5 running announcements already live
+          </h2>
+          <p className="text-sm leading-relaxed text-[#4B5565]">
+            {limitPopupContext === "publish"
+              ? `There are already ${MAX_ACTIVE_ANNOUNCEMENTS} running announcements live on the homepage. Withdraw one live announcement before publishing another.`
+              : `There are already ${MAX_ACTIVE_ANNOUNCEMENTS} running announcements live on the homepage. You need to withdraw one existing live announcement before adding another.`}
+          </p>
+          <div className="flex flex-wrap gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={closeLimitPopup}
+              className="flex-1 rounded-[10px] border border-[#CBD2DC] bg-white px-4 py-2.5 text-sm font-semibold text-[#162032] transition hover:bg-[#F7F8FA]"
+            >
+              Close
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setFilter("homepage");
+                closeLimitPopup();
+              }}
+              className="flex-1 rounded-[10px] bg-[#1E3A5F] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#152B47]"
+            >
+              View live notices
+            </button>
+          </div>
+        </div>
       </dialog>
     </div>
   );

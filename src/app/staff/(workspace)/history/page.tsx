@@ -29,6 +29,7 @@ export default async function HistoryPage() {
         initialData={homepageHistory}
         announcementHistory={announcementHistory}
         canRestore={canPerform(session.user.role, "history", "restore")}
+        canRevert={canPerform(session.user.role, "history", "revert")}
       />
     </>
   );

@@ -2,6 +2,7 @@ import type { Prisma, PrismaClient } from "../../generated/prisma/client";
 import { normalizeHomepageContent } from "../../features/homepage/content";
 import { validateDraftInput, type DraftSaveResult, type HeadlineDraft } from "../../features/homepage/draft";
 import { validateStartDraftDecision } from "../../features/homepage/revision";
+import { extractRevertReason } from "./preview";
 
 type DraftDatabase = Pick<Prisma.TransactionClient, "site" | "homepageRevision" | "homepageEvent" | "mediaAsset" | "$queryRaw">;
 
@@ -32,10 +33,18 @@ export async function readHeadlineDraft(
       id: true, number: true, headline: true, content: true, welcomePhotoAssetId: true, photoAssetId: true, version: true, updatedAt: true, status: true,
       liveFor: { select: { id: true } },
       restoredFrom: { select: { number: true } },
+      events: {
+        where: { kind: "RESTORED" },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: { actorName: true, note: true, createdAt: true },
+      },
     },
   });
   if (!latest || latest.status !== "DRAFT" || latest.liveFor) return null;
   const content = normalizeHomepageContent(latest.headline, latest.content);
+  const restoredEvent = latest.events[0] ?? null;
+  const revertReason = extractRevertReason(restoredEvent?.note);
   return {
     id: latest.id,
     number: latest.number,
@@ -46,6 +55,9 @@ export async function readHeadlineDraft(
     version: latest.version,
     updatedAt: latest.updatedAt.toISOString(),
     restoredFromNumber: latest.restoredFrom?.number ?? null,
+    revertNote: restoredEvent && revertReason
+      ? { actorName: restoredEvent.actorName, reason: revertReason, createdAt: restoredEvent.createdAt.toISOString() }
+      : null,
   };
 }
 

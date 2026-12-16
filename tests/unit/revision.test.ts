@@ -5,9 +5,12 @@ import {
   publishTransition,
   reviewTransition,
   revisionStatusLabel,
+  selectRevertibleRevisionIds,
+  selectRevertTargetMap,
   submissionTransition,
   validatePublishDecision,
   validateRestoreDecision,
+  validateRevertDecision,
   validateReviewDecision,
   validateReviewReason,
   validateStartDraftDecision,
@@ -115,6 +118,14 @@ test("restore and start-draft validators require explicit confirmation and known
   expect(validateRestoreDecision({ sourceRevisionId: "bad", confirmed: true })).toBeNull();
   expect(validateRestoreDecision({ sourceRevisionId: revId, confirmed: true, extra: 1 })).toBeNull();
 
+  expect(validateRevertDecision({ sourceRevisionId: revId, reason: "  Revert to previous copy and fix typo. ", confirmed: true })).toEqual({
+    valid: true,
+    input: { sourceRevisionId: revId, reason: "Revert to previous copy and fix typo." },
+  });
+  expect(validateRevertDecision({ sourceRevisionId: revId, reason: "   ", confirmed: true }))
+    .toMatchObject({ valid: false, field: "reason" });
+  expect(validateRevertDecision({ sourceRevisionId: revId, reason: "Valid reason", confirmed: false }).valid).toBe(false);
+
   expect(validateStartDraftDecision({ confirmed: true })).toEqual({ replacePending: false });
   expect(validateStartDraftDecision({ confirmed: true, replacePending: true })).toEqual({ replacePending: true });
   expect(validateStartDraftDecision({ confirmed: false })).toBeNull();
@@ -127,4 +138,26 @@ test("status and event labels are human readable", () => {
   expect(eventKindLabel("APPROVED")).toBe("Approved");
   expect(eventKindLabel("PUBLISHED")).toBe("Published");
   expect(eventKindLabel("RESTORED")).toBe("Restored as draft");
+});
+
+test("selectRevertTargetMap lets the current live version and last 2 published versions revert to their previous version", () => {
+  const revisions = [
+    { id: "r18", number: 18, status: "DRAFT" },
+    { id: "r17", number: 17, status: "PUBLISHED" },
+    { id: "r16", number: 16, status: "PUBLISHED" },
+    { id: "r15", number: 15, status: "PUBLISHED" },
+    { id: "r14", number: 14, status: "PUBLISHED" },
+    { id: "r13", number: 13, status: "PUBLISHED" },
+  ];
+
+  const map = selectRevertTargetMap(revisions, "r17");
+  expect(map.get("r17")).toEqual({ targetId: "r16", targetNumber: 16 });
+  expect(map.get("r16")).toEqual({ targetId: "r15", targetNumber: 15 });
+  expect(map.get("r15")).toEqual({ targetId: "r14", targetNumber: 14 });
+  expect(map.has("r14")).toBe(false);
+  expect(map.has("r13")).toBe(false);
+  expect(map.has("r18")).toBe(false);
+
+  const allowed = selectRevertibleRevisionIds(revisions, "r17");
+  expect(Array.from(allowed)).toEqual(["r16", "r15", "r14"]);
 });

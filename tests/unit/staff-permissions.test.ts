@@ -23,6 +23,7 @@ test.each([
   ["inquiries", "handle", true, false],
   ["history", "read", true, true],
   ["history", "restore", true, false],
+  ["history", "revert", false, true],
 ] as const)("%s / %s respects the two-account release policy", (resource, action, editor, reviewer) => {
   expect(canPerform("EDITOR", resource, action)).toBe(editor);
   expect(canPerform("REVIEWER", resource, action)).toBe(reviewer);

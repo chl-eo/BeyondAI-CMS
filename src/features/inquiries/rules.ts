@@ -1,13 +1,13 @@
 import { isRevisionId } from "../homepage/revision";
 
 export const INQUIRY_TOPICS = ["Admissions", "Computer Science", "Psychology", "Business"] as const;
-export type InquiryTopic = (typeof INQUIRY_TOPICS)[number];
+export type InquiryTopic = string;
 
 export const INQUIRY_EMAIL_LIMIT = 254;
 export const INQUIRY_MESSAGE_LIMIT = 1000;
 
-export function isInquiryTopic(value: unknown): value is InquiryTopic {
-  return typeof value === "string" && (INQUIRY_TOPICS as readonly string[]).includes(value);
+export function isInquiryTopic(value: unknown, allowedTopics: readonly string[] = INQUIRY_TOPICS): value is InquiryTopic {
+  return typeof value === "string" && allowedTopics.includes(value);
 }
 
 function hasDisallowedControlChars(text: string, allowNewlines: boolean) {
@@ -50,7 +50,10 @@ export type ValidatedInquiryInput = {
   submissionId: string | null;
 };
 
-export function validateInquiryInput(value: unknown):
+export function validateInquiryInput(
+  value: unknown,
+  allowedTopics: readonly string[] = INQUIRY_TOPICS,
+):
   | { valid: true; input: ValidatedInquiryInput }
   | { valid: false; message: string; field?: "topic" | "email" | "message" } {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -60,7 +63,7 @@ export function validateInquiryInput(value: unknown):
   if (Object.keys(input).some(key => !["topic", "email", "message", "submissionId"].includes(key))) {
     return { valid: false, message: "The inquiry request contains unrecognized fields." };
   }
-  if (!isInquiryTopic(input.topic)) {
+  if (!isInquiryTopic(input.topic, allowedTopics)) {
     return { valid: false, field: "topic", message: "Choose a topic from the list." };
   }
   const email = validateInquiryEmail(input.email);

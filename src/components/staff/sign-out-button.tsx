@@ -22,11 +22,19 @@ export function SignOutButton() {
 
   return (
     <div>
-      <button type="button" onClick={signOut} disabled={pending}
-        className="w-full rounded border border-neutral-400 bg-white px-4 py-3 text-sm font-medium disabled:opacity-60">
+      <button
+        type="button"
+        onClick={signOut}
+        disabled={pending}
+        className="w-full rounded-[10px] border border-[#CBD2DC] bg-white px-3.5 py-2 text-xs font-semibold text-[#4B5565] transition hover:bg-[#F7F8FA] hover:text-[#162032] disabled:opacity-60"
+      >
         {pending ? "Signing out…" : "Sign out"}
       </button>
-      {message && <p role="alert" className="mt-3 text-sm">{message}</p>}
+      {message && (
+        <p role="alert" className="mt-2 text-xs font-medium text-[#863846]">
+          {message}
+        </p>
+      )}
     </div>
   );
 }

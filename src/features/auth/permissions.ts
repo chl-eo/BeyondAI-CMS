@@ -5,7 +5,7 @@ export type Resource =
   | "announcements" | "reviews" | "publishing" | "inquiries" | "history";
 export type Action =
   | "read" | "edit" | "preview" | "submit" | "requestChanges"
-  | "approve" | "publish" | "withdraw" | "restore" | "handle";
+  | "approve" | "publish" | "withdraw" | "restore" | "revert" | "handle";
 
 type Grant = { resource: Resource; actions: readonly Action[] };
 
@@ -25,7 +25,7 @@ const grants: Record<StaffRole, readonly Grant[]> = {
     { resource: "announcements", actions: ["read", "requestChanges", "approve", "publish", "withdraw"] },
     { resource: "reviews", actions: ["read", "requestChanges", "approve"] },
     { resource: "publishing", actions: ["read", "publish"] },
-    { resource: "history", actions: ["read"] },
+    { resource: "history", actions: ["read", "revert"] },
   ],
 };
 

@@ -15,11 +15,12 @@ export async function handlePhotoUpload(
   request: Request,
   origin: string,
   store: PhotoUploadStore,
+  resource: "homepage" | "announcements" = "homepage",
 ) {
   try {
     if (request.method !== "POST") return json({ message: "Request denied." }, 405);
     if (request.headers.get("origin") !== origin) return json({ message: "Request denied." }, 403);
-    const session = await authorizeStaff(auth, request.headers, "homepage", "edit");
+    const session = await authorizeStaff(auth, request.headers, resource, "edit");
 
     const contentType = request.headers.get("content-type")?.toLowerCase() || "";
     if (!contentType.startsWith("multipart/form-data")) {

@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { INQUIRY_TOPICS } from "@/features/inquiries/rules";
 import type { InquiryDetail, InquiryListItem } from "@/server/inquiries/inbox";
+import { StatusPill } from "./status-pill";
 
 function formatTime(value: string) {
   return new Date(value).toLocaleString("en-SG", {
@@ -23,6 +24,8 @@ export function InboxScreen({ initialItems }: { initialItems: InquiryListItem[] 
   const [errorMessage, setErrorMessage] = useState("");
   const itemButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const backButtonRef = useRef<HTMLButtonElement>(null);
+
+  const topicOptions = Array.from(new Set([...INQUIRY_TOPICS, ...items.map(item => item.topic)]));
 
   const filtered = items.filter(item => {
     const matchesStatus = statusFilter === "All" || (statusFilter === "Handled") === item.handled;
@@ -94,17 +97,23 @@ export function InboxScreen({ initialItems }: { initialItems: InquiryListItem[] 
   }
 
   return (
-    <div className="mt-8 grid gap-6 lg:grid-cols-[340px_minmax(0,1fr)]">
+    <div className="mt-6 grid gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
       <section aria-label="Inquiry list" className={selectedId ? "hidden lg:block" : "block"}>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-3 rounded-2xl border border-[#E4E7EC] bg-white p-4 shadow-[0_2px_10px_rgba(15,34,61,0.03)]">
           <div>
-            <label htmlFor="inbox-status" className="block text-xs font-semibold uppercase tracking-wide text-neutral-600">Status</label>
+            <label htmlFor="inbox-status" className="block text-xs font-semibold uppercase tracking-wide text-[#697586]">
+              Status
+            </label>
             <select
               id="inbox-status"
               name="status"
               value={statusFilter}
-              onChange={event => { setStatusFilter(event.target.value as "All" | "New" | "Handled"); setSelectedId(null); setDetail(null); }}
-              className="mt-1.5 w-full border border-neutral-400 bg-white px-3 py-2 text-sm"
+              onChange={event => {
+                setStatusFilter(event.target.value as "All" | "New" | "Handled");
+                setSelectedId(null);
+                setDetail(null);
+              }}
+              className="mt-1.5 w-full rounded-[10px] border border-[#CBD2DC] bg-white px-2.5 py-2 text-sm text-[#162032] outline-none focus:border-[#1E3A5F]"
             >
               <option value="All">All</option>
               <option value="New">New</option>
@@ -112,23 +121,29 @@ export function InboxScreen({ initialItems }: { initialItems: InquiryListItem[] 
             </select>
           </div>
           <div>
-            <label htmlFor="inbox-topic" className="block text-xs font-semibold uppercase tracking-wide text-neutral-600">Topic</label>
+            <label htmlFor="inbox-topic" className="block text-xs font-semibold uppercase tracking-wide text-[#697586]">
+              Topic
+            </label>
             <select
               id="inbox-topic"
               name="topic"
               value={topicFilter}
-              onChange={event => { setTopicFilter(event.target.value); setSelectedId(null); setDetail(null); }}
-              className="mt-1.5 w-full border border-neutral-400 bg-white px-3 py-2 text-sm"
+              onChange={event => {
+                setTopicFilter(event.target.value);
+                setSelectedId(null);
+                setDetail(null);
+              }}
+              className="mt-1.5 w-full rounded-[10px] border border-[#CBD2DC] bg-white px-2.5 py-2 text-sm text-[#162032] outline-none focus:border-[#1E3A5F]"
             >
               <option value="All topics">All topics</option>
-              {INQUIRY_TOPICS.map(topic => (
+              {topicOptions.map(topic => (
                 <option key={topic} value={topic}>{topic}</option>
               ))}
             </select>
           </div>
         </div>
 
-        <div className="mt-4 space-y-2">
+        <div className="mt-3.5 space-y-2.5">
           {filtered.length ? (
             filtered.map(item => (
               <button
@@ -137,24 +152,30 @@ export function InboxScreen({ initialItems }: { initialItems: InquiryListItem[] 
                 type="button"
                 aria-current={selectedId === item.id ? "true" : undefined}
                 onClick={() => openInquiry(item.id)}
-                className={`block w-full border p-4 text-left ${selectedId === item.id ? "border-neutral-900 bg-neutral-100" : "border-neutral-300 bg-white hover:bg-neutral-50"}`}
+                className={`block w-full rounded-2xl border p-4 text-left transition ${
+                  selectedId === item.id
+                    ? "border-[1.5px] border-[#1E3A5F] bg-white shadow-[0_4px_14px_rgba(15,34,61,0.06)]"
+                    : "border-[#E4E7EC] bg-white hover:border-[#CBD2DC]"
+                }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-semibold">{item.topic}</span>
-                  <span className={`px-2 py-0.5 text-xs font-semibold ${item.handled ? "bg-neutral-200 text-neutral-800" : "bg-neutral-900 text-white"}`}>
-                    {item.handled ? "Handled" : "New"}
-                  </span>
+                  <span className="text-sm font-semibold text-[#162032]">{item.topic}</span>
+                  <StatusPill label={item.handled ? "Handled" : "New"} tone={item.handled ? "live" : "review"} />
                 </div>
-                <p className="mt-1.5 text-xs text-neutral-600">
+                <p className="mt-1.5 text-xs text-[#697586]">
                   #{item.shortId} · {formatTime(item.createdAt)}
                 </p>
               </button>
             ))
           ) : (
-            <div className="border border-neutral-300 p-4 text-sm text-neutral-600">
+            <div className="rounded-2xl border border-[#E4E7EC] bg-white p-5 text-sm text-[#697586]">
               <p>No matching inquiries.</p>
               {(statusFilter !== "All" || topicFilter !== "All topics") && (
-                <button type="button" onClick={clearFilters} className="mt-3 border border-neutral-500 bg-white px-3 py-2 text-sm font-semibold text-neutral-900">
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="mt-3 rounded-[10px] border border-[#CBD2DC] bg-white px-3.5 py-2 text-xs font-semibold text-[#162032] transition hover:bg-[#F7F8FA]"
+                >
                   Clear filters
                 </button>
               )}
@@ -165,66 +186,68 @@ export function InboxScreen({ initialItems }: { initialItems: InquiryListItem[] 
 
       <section aria-label="Inquiry detail" className={selectedId ? "block" : "hidden lg:block"}>
         {loadingDetail ? (
-          <div className="border border-neutral-300 p-6 text-sm text-neutral-600">Loading inquiry…</div>
+          <div className="rounded-2xl border border-[#E4E7EC] bg-white p-6 text-sm text-[#697586]">
+            Loading inquiry…
+          </div>
         ) : detail ? (
-          <article className="border border-neutral-400 p-5 sm:p-6">
+          <article className="rounded-2xl border border-[#E4E7EC] bg-white p-6 shadow-[0_2px_12px_rgba(15,34,61,0.04)]">
             <button
               ref={backButtonRef}
               type="button"
               onClick={closeDetail}
-              className="mb-4 border border-neutral-400 px-3 py-2 text-sm font-semibold lg:hidden"
+              className="mb-4 rounded-[10px] border border-[#CBD2DC] bg-white px-3.5 py-2 text-xs font-semibold text-[#162032] lg:hidden"
             >
               Back to inbox
             </button>
 
-            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-neutral-200 pb-4">
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E4E7EC] pb-4">
               <div>
-                <h2 className="text-xl font-semibold">{detail.topic}</h2>
-                <p className="mt-1 text-xs text-neutral-600">
+                <h2 className="font-display text-xl font-semibold text-[#162032]">{detail.topic}</h2>
+                <p className="mt-1 text-xs text-[#697586]">
                   #{detail.shortId} · Received <time dateTime={detail.createdAt}>{formatTime(detail.createdAt)}</time>
                 </p>
               </div>
-              <span className={`px-2.5 py-1 text-xs font-semibold ${detail.handled ? "bg-neutral-200 text-neutral-900" : "bg-neutral-900 text-white"}`}>
-                {detail.handled ? "Handled" : "New"}
-              </span>
+              <StatusPill label={detail.handled ? "Handled" : "New"} tone={detail.handled ? "live" : "review"} />
             </div>
 
-            <div className="mt-5 border border-neutral-300 bg-neutral-100 p-4">
-              <p className="text-xs font-semibold uppercase tracking-wide text-neutral-600">Reply email</p>
-              <p className="mt-1 wrap-anywhere text-sm font-medium">{detail.replyEmail}</p>
+            <div className="mt-5 rounded-[12px] border border-[#E4E7EC] bg-[#F7F8FA] p-4">
+              <p className="text-xs font-semibold uppercase tracking-wide text-[#697586]">Reply email</p>
+              <p className="mt-1 wrap-anywhere text-sm font-semibold text-[#162032]">{detail.replyEmail}</p>
             </div>
 
-            <div className="mt-5">
-              <h3 className="text-sm font-semibold text-neutral-700">Message</h3>
-              <p className="mt-2 whitespace-pre-wrap wrap-anywhere border border-neutral-200 p-4 text-sm text-neutral-900">
+            <div className="mt-4 rounded-[12px] border border-[#E4E7EC] bg-[#F7F8FA] p-4">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-[#697586]">Message</h3>
+              <p className="mt-2 whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-[#162032]">
                 {detail.message}
               </p>
             </div>
 
-            <p className="mt-4 text-xs text-neutral-600">
+            <p className="mt-4 text-xs text-[#697586]">
               Reply outside the CMS. Reading an inquiry keeps it New, and changing status sends no email.
             </p>
 
-            {errorMessage && <p role="alert" className="mt-3 text-sm font-semibold">{errorMessage}</p>}
+            {errorMessage && (
+              <p role="alert" className="mt-3 text-sm font-medium text-[#863846]">{errorMessage}</p>
+            )}
 
             <div className="mt-5">
               <button
                 type="button"
                 disabled={updating}
                 onClick={toggleHandled}
-                className="bg-neutral-900 px-5 py-3 text-sm font-semibold text-white disabled:opacity-50"
+                className="rounded-[10px] bg-[#1E3A5F] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#152B47] disabled:opacity-50"
               >
                 {updating ? "Updating…" : detail.handled ? "Reopen inquiry" : "Mark as handled"}
               </button>
             </div>
           </article>
         ) : (
-          <div className="border border-neutral-300 bg-neutral-50 p-6">
-            <h2 className="text-base font-semibold">Select an inquiry</h2>
-            <p className="mt-2 text-sm text-neutral-600">
+          <div className="rounded-2xl border border-[#E4E7EC] bg-white p-8 shadow-[0_2px_12px_rgba(15,34,61,0.04)]">
+            <h2 className="font-display text-base font-semibold text-[#162032]">Select an inquiry</h2>
+            <p className="mt-2 text-sm leading-relaxed text-[#697586]">
               Open a message from the list to view the reply address and full question. Only the editor has access to this inbox.
             </p>
-            {errorMessage && <p role="alert" className="mt-3 text-sm font-semibold">{errorMessage}</p>}
+            {errorMessage && <p role="alert" className="mt-3 text-sm font-medium text-[#863846]">{errorMessage}</p>}
           </div>
         )}
       </section>

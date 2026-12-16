@@ -81,3 +81,45 @@ test("diffHomepageContent reports every changed field with section metadata", ()
     after: "Programs",
   });
 });
+
+test("additional program courses validate cleanly, reject duplicates, and appear in reviewer diffs", () => {
+  const withExtra = validateHomepageContent({
+    ...DEFAULT_HOMEPAGE_CONTENT,
+    extraPrograms: [
+      {
+        id: "course-ds",
+        title: "  Data Science  ",
+        degree: "  B.S. · Statistical modeling  ",
+        description: "  Audit datasets and design transparent models.  ",
+      },
+    ],
+  });
+  expect(withExtra.valid).toBe(true);
+  if (withExtra.valid) {
+    expect(withExtra.content.extraPrograms).toEqual([
+      {
+        id: "course-ds",
+        title: "Data Science",
+        degree: "B.S. · Statistical modeling",
+        description: "Audit datasets and design transparent models.",
+      },
+    ]);
+    const diffs = diffHomepageContent(withExtra.content, DEFAULT_HOMEPAGE_CONTENT);
+    expect(diffs).toEqual([
+      expect.objectContaining({
+        sectionId: "programs",
+        key: "extraProgram:course-ds",
+        before: "Not listed",
+      }),
+    ]);
+  }
+
+  expect(
+    validateHomepageContent({
+      ...DEFAULT_HOMEPAGE_CONTENT,
+      extraPrograms: [
+        { id: "course-dup", title: "computer science", degree: "B.S.", description: "Duplicate core program" },
+      ],
+    }),
+  ).toMatchObject({ valid: false, field: "extraPrograms", section: "programs" });
+});

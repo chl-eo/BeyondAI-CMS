@@ -34,17 +34,22 @@ export function InquiryTriggerButton({
   label,
   className,
   showArrow = false,
+  onBeforeOpen,
 }: {
   topic: InquiryTopic;
   label: string;
   className?: string;
   showArrow?: boolean;
+  onBeforeOpen?: () => void;
 }) {
   const ctx = useContext(InquiryContext);
   return (
     <button
       type="button"
-      onClick={event => ctx?.openInquiry(topic, event.currentTarget)}
+      onClick={event => {
+        onBeforeOpen?.();
+        ctx?.openInquiry(topic, event.currentTarget);
+      }}
       className={className}
     >
       <span>{label}</span>
@@ -60,9 +65,11 @@ export function InquiryTriggerButton({
 export function InquiryDialogProvider({
   children,
   isPreview = false,
+  topics = INQUIRY_TOPICS,
 }: {
   children: ReactNode;
   isPreview?: boolean;
+  topics?: readonly string[];
 }) {
   const [open, setOpen] = useState(false);
   const [topic, setTopic] = useState<InquiryTopic>("Admissions");
@@ -114,7 +121,7 @@ export function InquiryDialogProvider({
     event.preventDefault();
     if (pending || isPreview) return;
 
-    const checked = validateInquiryInput({ topic, email, message, submissionId });
+    const checked = validateInquiryInput({ topic, email, message, submissionId }, topics);
     if (!checked.valid) {
       setErrorMessage(checked.message);
       setErrorField(checked.field ?? null);
@@ -248,7 +255,7 @@ export function InquiryDialogProvider({
                   }}
                   className="mt-1.5 w-full rounded-[10px] border border-[#CBD5E1] bg-[#F6F8FB] px-3.5 py-2.5 text-base text-[#0F223D] outline-none transition focus:border-[#1D6CE0] focus:bg-white focus:ring-2 focus:ring-[#1D6CE0]/20 disabled:opacity-60"
                 >
-                  {INQUIRY_TOPICS.map(item => (
+                  {topics.map(item => (
                     <option key={item} value={item}>
                       {item}
                     </option>

@@ -3,10 +3,13 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { AnnouncementBody } from "@/components/announcement-body";
+import { hasAnnouncementFullContent } from "@/features/announcements/rich-text";
 import { previewPath, revisionStatusLabel } from "@/features/homepage/revision";
 import type { StaffAnnouncementItem } from "@/server/announcements/service";
 import type { PublishResult, ReleaseQueueData } from "@/server/homepage/publish";
 import { RevisionComparison } from "./revision-comparison";
+import { StatusPill } from "./status-pill";
 
 function formatTime(value: string) {
   return new Date(value).toLocaleString("en-SG", {
@@ -100,56 +103,71 @@ export function ReleaseQueueScreen({
   }
 
   return (
-    <div className="mt-8 space-y-6">
-      <section aria-label="Live homepage summary" className="border border-neutral-300 bg-neutral-100 p-5">
-        <p className="text-sm font-semibold text-neutral-700">
-          {initialData.live ? `Live homepage · Revision ${initialData.live.number}` : "No published homepage"}
-        </p>
-        {initialData.live && <p className="mt-2 wrap-anywhere text-sm">{initialData.live.headline}</p>}
-        <p className="mt-2 text-sm text-neutral-600">
+    <div className="mt-6 space-y-6">
+      <section
+        aria-label="Live homepage summary"
+        className="rounded-2xl border border-[#E4E7EC] bg-white p-5 shadow-[0_2px_12px_rgba(15,34,61,0.04)]"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-[#697586]">
+              {initialData.live ? `Live homepage · Revision ${initialData.live.number}` : "No published homepage"}
+            </p>
+            {initialData.live && <p className="mt-1.5 wrap-anywhere text-sm font-medium text-[#162032]">{initialData.live.headline}</p>}
+          </div>
+          {initialData.live && <StatusPill label="Currently live" tone="live" />}
+        </div>
+        <p className="mt-2 text-xs text-[#697586]">
           Approved revisions stay private until you explicitly choose Publish now.
         </p>
       </section>
 
       {statusMessage && (
-        <div role="status" className="border border-neutral-500 bg-neutral-100 p-4 text-sm font-medium">
+        <div role="status" className="rounded-xl border border-[#E4E7EC] bg-white p-4 text-sm font-medium text-[#162032] shadow-xs">
           <p>{statusMessage}</p>
-          <div className="mt-3 flex flex-wrap gap-4">
-            <Link href="/" className="underline">View live homepage</Link>
-            <Link href="/staff/history" className="underline">View history</Link>
+          <div className="mt-2.5 flex flex-wrap gap-4 text-sm font-semibold">
+            <Link href="/" className="text-[#1E3A5F] hover:underline">View live homepage</Link>
+            <Link href="/staff/history" className="text-[#4B5565] hover:text-[#162032] hover:underline">View history</Link>
           </div>
         </div>
       )}
 
       {item && !published ? (
-        <section aria-label="Approved revision ready for release" className="border border-neutral-400 p-5 sm:p-6">
-          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-neutral-200 pb-4">
+        <section
+          aria-label="Approved revision ready for release"
+          className="rounded-2xl border border-[#E4E7EC] bg-white p-5 shadow-[0_2px_12px_rgba(15,34,61,0.04)] sm:p-6"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E4E7EC] pb-4">
             <div>
-              <h2 className="text-xl font-semibold">Homepage · Revision {item.number}</h2>
-              <p className="mt-1 text-sm text-neutral-600">
+              <h2 className="font-display text-xl font-semibold text-[#162032]">Homepage · Revision {item.number}</h2>
+              <p className="mt-1 text-xs text-[#697586]">
                 Version {item.version}
                 {item.approval ? ` · Approved by ${item.approval.actorName} · ${formatTime(item.approval.approvedAt)}` : ""}
               </p>
               {item.submission && (
-                <p className="mt-1 text-xs text-neutral-600">
+                <p className="mt-0.5 text-xs text-[#697586]">
                   Submitted by {item.submission.actorName} · {formatTime(item.submission.submittedAt)}
                 </p>
               )}
             </div>
-            <span className="bg-neutral-200 px-3 py-1.5 text-sm font-semibold">Approved</span>
+            <StatusPill label="Approved" tone="approved" />
           </div>
 
           {staleError && (
-            <div role="alert" className="mt-4 border border-neutral-500 bg-neutral-100 p-4 text-sm font-medium">
+            <div role="alert" className="mt-4 rounded-[10px] border border-[#863846]/35 bg-[#F7ECEE]/60 p-4 text-sm font-medium text-[#863846]">
               <p>This approval is out of date. Reload to inspect the latest live homepage and queue.</p>
-              <button type="button" onClick={() => router.refresh()} className="mt-3 border border-neutral-500 bg-white px-4 py-2 text-sm font-semibold">
+              <button
+                type="button"
+                onClick={() => router.refresh()}
+                className="mt-3 rounded-[10px] border border-[#CBD2DC] bg-white px-4 py-2 text-sm font-semibold text-[#162032]"
+              >
                 Reload releases
               </button>
             </div>
           )}
 
           <div className="mt-5">
-            <h3 className="mb-3 text-base font-semibold">Changes going live</h3>
+            <h3 className="mb-3 font-display text-base font-semibold text-[#162032]">Changes going live</h3>
             <RevisionComparison
               diffs={initialData.diffs}
               liveLabel={initialData.live ? `Live · Revision ${initialData.live.number}` : "Live"}
@@ -165,55 +183,82 @@ export function ReleaseQueueScreen({
             />
           </div>
 
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-neutral-200 pt-5">
-            <a href={previewPath(item)} className="text-sm font-semibold underline">Open full private preview</a>
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-[#E4E7EC] pt-5">
+            <a href={previewPath(item)} className="text-sm font-semibold text-[#1E3A5F] hover:underline">
+              Open full private preview
+            </a>
             <button
               type="button"
               disabled={staleError}
               onClick={openConfirm}
-              className="bg-neutral-900 px-5 py-3 text-sm font-semibold text-white disabled:opacity-50"
+              className="rounded-[10px] bg-[#1E3A5F] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#152B47] disabled:opacity-45"
             >
               Publish now
             </button>
           </div>
         </section>
       ) : !published ? (
-        <section className="border border-neutral-300 p-5">
-          <h2 className="font-semibold">No approved revisions awaiting release</h2>
-          <p className="mt-2 text-sm text-neutral-600">
+        <section className="rounded-2xl border border-[#E4E7EC] bg-white p-6 shadow-[0_2px_12px_rgba(15,34,61,0.04)]">
+          <h2 className="font-display text-base font-semibold text-[#162032]">No approved revisions awaiting release</h2>
+          <p className="mt-1.5 text-sm text-[#697586]">
             {initialData.latestNumber && initialData.latestStatus
               ? `Latest revision: Revision ${initialData.latestNumber} · ${revisionStatusLabel(initialData.latestStatus, initialData.live?.number === initialData.latestNumber)}.`
               : "No revisions are currently queued for release."}
           </p>
-          <div className="mt-4 flex flex-wrap gap-4 text-sm font-medium">
+          <div className="mt-4 flex flex-wrap gap-3 text-sm font-semibold">
             {initialData.latestStatus === "IN_REVIEW" && (
-              <Link href="/staff/reviews" className="underline">Open Review queue</Link>
+              <Link href="/staff/reviews" className="text-[#1E3A5F] hover:underline">Open Review queue</Link>
             )}
-            <Link href="/staff/history" className="underline">View history</Link>
+            <Link href="/staff/history" className="text-[#4B5565] hover:text-[#162032] hover:underline">View history</Link>
           </div>
         </section>
       ) : null}
 
       {approvedAnnouncements.length > 0 && (
         <section aria-label="Approved announcements awaiting release" className="space-y-3">
-          <h2 className="text-xl font-semibold">Approved announcements ({approvedAnnouncements.length})</h2>
+          <h2 className="font-display text-lg font-semibold text-[#162032]">
+            Approved announcements ({approvedAnnouncements.length})
+          </h2>
           {approvedAnnouncements.map(notice => (
-            <article key={notice.id} className="flex flex-wrap items-start justify-between gap-4 border border-neutral-400 p-5">
+            <article
+              key={notice.id}
+              className="flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-[#E4E7EC] bg-white p-5 shadow-[0_2px_12px_rgba(15,34,61,0.04)]"
+            >
               <div className="min-w-0 flex-1 basis-52">
-                <p className="text-xs font-semibold uppercase tracking-wide text-neutral-600">
-                  Announcement · Revision {notice.latest.number} · Approved
-                </p>
-                <h3 className="mt-1 text-lg font-semibold">
-                  <Link href="/staff/announcements" className="underline">{notice.latest.title}</Link>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-[#697586]">
+                    Announcement · Revision {notice.latest.number}
+                  </p>
+                  <StatusPill label="Approved" tone="approved" />
+                </div>
+                <h3 className="mt-1.5 font-display text-base font-semibold text-[#162032]">
+                  <Link href="/staff/announcements" className="hover:underline">
+                    {notice.latest.title}
+                  </Link>
                 </h3>
-                <p className="mt-2 whitespace-pre-wrap wrap-anywhere text-sm text-neutral-700">{notice.latest.summary}</p>
+                <p className="mt-1.5 whitespace-pre-wrap wrap-anywhere text-sm text-[#4B5565]">
+                  {notice.latest.summary}
+                </p>
+                {hasAnnouncementFullContent(notice.latest.fullContent) && (
+                  <details className="mt-3 rounded-xl border border-[#E4E7EC] bg-[#F7F8FA] px-4 py-2.5">
+                    <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wide text-[#1E3A5F]">
+                      Preview full information
+                    </summary>
+                    <div className="mt-2.5 rounded-[10px] border border-[#E4E7EC] bg-white p-3.5">
+                      <AnnouncementBody html={notice.latest.fullContent} mode="staff" />
+                    </div>
+                  </details>
+                )}
                 {notice.latest.approval && (
-                  <p className="mt-2 text-xs text-neutral-600">
+                  <p className="mt-2 text-xs text-[#697586]">
                     Approved by {notice.latest.approval.actorName} · {formatTime(notice.latest.approval.createdAt)}
                   </p>
                 )}
               </div>
-              <Link href="/staff/announcements" className="bg-neutral-900 px-4 py-2.5 text-sm font-semibold text-white">
+              <Link
+                href="/staff/announcements"
+                className="rounded-[10px] bg-[#1E3A5F] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#152B47]"
+              >
                 Publish in Announcements
               </Link>
             </article>
@@ -227,13 +272,18 @@ export function ReleaseQueueScreen({
         onClose={() => setConfirmOpen(false)}
         onCancel={event => { if (pending) event.preventDefault(); }}
         onClick={event => { if (!pending && event.target === event.currentTarget) closeConfirm(); }}
-        className="m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-xl overflow-y-auto border border-neutral-400 bg-white p-6 backdrop:bg-black/40 sm:p-8"
+        className="m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-xl overflow-y-auto rounded-[20px] border border-[#E4E7EC] bg-white p-6 shadow-[0_20px_48px_-8px_rgba(15,34,61,0.22)] backdrop:bg-[#162032]/45 backdrop:backdrop-blur-xs sm:p-8"
       >
         {item && (
           <div>
-            <p className="text-sm font-semibold text-neutral-600">Homepage / Revision {item.number} / Version {item.version}</p>
-            <h2 id="publish-dialog-title" className="mt-3 text-2xl font-semibold">Publish Revision {item.number}?</h2>
-            <p className="mt-3 text-sm text-neutral-700">
+            <StatusPill label="Explicit release confirmation" tone="approved" />
+            <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-[#697586]">
+              Homepage / Revision {item.number} / Version {item.version}
+            </p>
+            <h2 id="publish-dialog-title" className="mt-1.5 font-display text-2xl font-bold text-[#162032]">
+              Publish Revision {item.number}?
+            </h2>
+            <p className="mt-2.5 text-sm leading-relaxed text-[#4B5565]">
               Visitors will immediately see Revision {item.number}.
               {initialData.live ? ` Revision ${initialData.live.number} will move to history.` : ""}
             </p>
@@ -244,12 +294,22 @@ export function ReleaseQueueScreen({
                 proposedLabel={`Publishing · Revision ${item.number}`}
               />
             </div>
-            {dialogError && <p role="alert" className="mt-4 text-sm font-semibold">{dialogError}</p>}
+            {dialogError && <p role="alert" className="mt-4 text-sm font-medium text-[#863846]">{dialogError}</p>}
             <div className="mt-6 flex flex-wrap gap-3">
-              <button type="button" disabled={pending} onClick={closeConfirm} className="flex-1 border border-neutral-500 px-4 py-3 text-sm font-semibold disabled:opacity-50">
+              <button
+                type="button"
+                disabled={pending}
+                onClick={closeConfirm}
+                className="flex-1 rounded-[10px] border border-[#CBD2DC] bg-white px-4 py-2.5 text-sm font-semibold text-[#162032] transition hover:bg-[#F7F8FA] disabled:opacity-50"
+              >
                 Cancel
               </button>
-              <button type="button" disabled={pending} onClick={publish} className="flex-1 bg-neutral-900 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">
+              <button
+                type="button"
+                disabled={pending}
+                onClick={publish}
+                className="flex-1 rounded-[10px] bg-[#1E3A5F] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#152B47] disabled:opacity-50"
+              >
                 {pending ? "Publishing…" : `Confirm publish revision ${item.number}`}
               </button>
             </div>

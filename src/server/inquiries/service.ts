@@ -1,8 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient } from "../../generated/prisma/client";
-import { validateInquiryInput } from "../../features/inquiries/rules";
+import { allHomepageProgramTitles, normalizeHomepageContent } from "../../features/homepage/content";
+import { INQUIRY_TOPICS, validateInquiryInput } from "../../features/inquiries/rules";
 
-type InquiryDatabase = Pick<Prisma.TransactionClient, "inquiry" | "rateLimit" | "$queryRaw">;
+type InquiryDatabase = Pick<Prisma.TransactionClient, "inquiry" | "rateLimit" | "$queryRaw"> & {
+  site?: Pick<Prisma.TransactionClient["site"], "findUnique">;
+};
 
 export const INQUIRY_RATE_LIMIT_WINDOW_MS = 60_000;
 export const INQUIRY_RATE_LIMIT_MAX = 5;
@@ -28,10 +31,21 @@ export async function submitPublicInquiry(
   value: unknown,
   options: InquirySubmitOptions = {},
 ): Promise<InquirySubmitResult> {
-  const parsed = validateInquiryInput(value);
+  const siteId = options.siteId ?? "main";
+  let allowedTopics: readonly string[] = INQUIRY_TOPICS;
+  if (database.site) {
+    const site = await database.site.findUnique({
+      where: { id: siteId },
+      select: { liveRevision: { select: { status: true, headline: true, content: true } } },
+    });
+    if (site?.liveRevision?.status === "PUBLISHED") {
+      const liveContent = normalizeHomepageContent(site.liveRevision.headline, site.liveRevision.content);
+      allowedTopics = ["Admissions", ...allHomepageProgramTitles(liveContent)];
+    }
+  }
+  const parsed = validateInquiryInput(value, allowedTopics);
   if (!parsed.valid) return { kind: "invalid", message: parsed.message, field: parsed.field };
 
-  const siteId = options.siteId ?? "main";
   const now = options.now ?? new Date();
   const nowMs = now.getTime();
   const rateLimitMax = options.rateLimitMax ?? INQUIRY_RATE_LIMIT_MAX;

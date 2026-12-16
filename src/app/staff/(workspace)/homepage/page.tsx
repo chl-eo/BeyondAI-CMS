@@ -22,14 +22,19 @@ export default async function HomepageEditor() {
 
   return (
     <>
-      <DashboardHeader title="Homepage" section="Content" name={session.user.name} role={staffRoleLabel(session.user.role)} />
+      <DashboardHeader
+        title="Homepage"
+        section="Content"
+        name={session.user.name}
+        role={staffRoleLabel(session.user.role)}
+      />
       {draft ? (
         <HeadlineEditor initialDraft={draft} />
       ) : current && (current.status === "IN_REVIEW" || current.status === "APPROVED") ? (
-        <div className="mt-8 space-y-4">
+        <div className="mt-6 space-y-4">
           <SubmittedRevision revision={current} />
-          <div className="border border-neutral-300 bg-neutral-50 p-5">
-            <p className="mb-3 text-sm text-neutral-700">
+          <div className="rounded-2xl border border-[#E4E7EC] bg-white p-5 shadow-[0_2px_12px_rgba(15,34,61,0.04)]">
+            <p className="mb-3 text-sm text-[#4B5565]">
               Need to make changes now? Starting a replacement draft marks Revision {current.number} as Replaced and invalidates its pending review or approval.
             </p>
             <StartDraftButton
@@ -40,18 +45,18 @@ export default async function HomepageEditor() {
           </div>
         </div>
       ) : current?.status === "CHANGES_REQUESTED" ? (
-        <div className="mt-8 space-y-4">
+        <div className="mt-6 space-y-4">
           <SubmittedRevision revision={current} />
-          <div className="border border-neutral-300 bg-neutral-50 p-5">
-            <p className="mb-3 text-sm text-neutral-700">
+          <div className="rounded-2xl border border-[#E4E7EC] bg-white p-5 shadow-[0_2px_12px_rgba(15,34,61,0.04)]">
+            <p className="mb-3 text-sm text-[#4B5565]">
               Revision {current.number} stays preserved in history. Start a revised draft to address the feedback and resubmit.
             </p>
             <StartDraftButton label="Start revised draft" />
           </div>
         </div>
       ) : (
-        <div className="mt-8 space-y-4 border border-neutral-300 p-5">
-          <p className="text-sm text-neutral-700">
+        <div className="mt-6 space-y-4 rounded-2xl border border-[#E4E7EC] bg-white p-6 shadow-[0_2px_12px_rgba(15,34,61,0.04)]">
+          <p className="text-sm text-[#4B5565]">
             No editable homepage draft is currently open. Start a new draft copied from the latest revision.
           </p>
           <StartDraftButton label="Start new draft" />

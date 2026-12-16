@@ -8,7 +8,7 @@ import type { InquiryTopic } from "@/features/inquiries/rules";
 import { publicMediaPath, staffMediaPath } from "@/features/media/photo";
 import type { PublicAnnouncement } from "@/server/announcements/service";
 import { HomepageHeading } from "./homepage-heading";
-import { HomepageHeader, PortfolioModal } from "./homepage-interactions";
+import { AdmissionsContactModal, HomepageHeader, PortfolioModal } from "./homepage-interactions";
 import { InquiryDialogProvider, InquiryTriggerButton } from "./inquiry-dialog";
 
 function WelcomeVisual({
@@ -188,7 +188,14 @@ export function Homepage({
     { title: "Computer Science", tag: "B.S. · Systems & logic", question: content.programCs },
     { title: "Psychology", tag: "B.A. · Cognition & research", question: content.programPsych },
     { title: "Business", tag: "B.S. · Strategy & ethics", question: content.programBusiness },
+    ...(content.extraPrograms ?? []).map(course => ({
+      title: course.title,
+      tag: course.degree,
+      question: course.description,
+    })),
   ];
+
+  const inquiryTopics = ["Admissions", ...programs.map(program => program.title)];
 
   const faqItems = [
     { question: content.faqQ1, answer: content.faqA1 },
@@ -197,7 +204,7 @@ export function Homepage({
   ];
 
   return (
-    <InquiryDialogProvider isPreview={isPreview}>
+    <InquiryDialogProvider isPreview={isPreview} topics={inquiryTopics}>
       <div id="top" className="min-h-dvh bg-white text-[#0F223D]">
         <a
           href="#main-content"
@@ -351,7 +358,9 @@ export function Homepage({
                 id="programs-heading"
                 className="mt-2 font-display text-2xl font-bold tracking-tight text-[#0F223D] sm:text-3xl"
               >
-                Three focused degrees, one shared seminar method
+                {programs.length === 3
+                  ? "Three focused degrees, one shared seminar method"
+                  : `${programs.length} focused degrees, one shared seminar method`}
               </h2>
               <p className="mt-3 max-w-3xl whitespace-pre-wrap wrap-anywhere text-base leading-relaxed text-[#4E627A]">
                 {content.curriculum}
@@ -440,12 +449,19 @@ export function Homepage({
                   label="Ask a question"
                   className="inline-flex items-center justify-center rounded-full bg-white px-7 py-3.5 text-sm font-semibold text-[#0F223D] shadow-[0_10px_28px_-4px_rgba(11,30,56,0.32)] transition hover:bg-sky-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                 />
-                <a
-                  href={destinationHref(content.admissionsButtonDestination)}
-                  className="inline-flex items-center justify-center rounded-full border border-white/80 bg-white/10 px-6 py-3.5 text-sm font-semibold text-white transition hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-                >
-                  {content.admissionsButtonLabel}
-                </a>
+                {content.admissionsButtonDestination === "Admissions" ? (
+                  <AdmissionsContactModal
+                    label={content.admissionsButtonLabel}
+                    className="inline-flex items-center justify-center rounded-full border border-white/80 bg-white/10 px-6 py-3.5 text-sm font-semibold text-white transition hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                  />
+                ) : (
+                  <a
+                    href={destinationHref(content.admissionsButtonDestination)}
+                    className="inline-flex items-center justify-center rounded-full border border-white/80 bg-white/10 px-6 py-3.5 text-sm font-semibold text-white transition hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                  >
+                    {content.admissionsButtonLabel}
+                  </a>
+                )}
               </div>
             </div>
           </section>
@@ -492,7 +508,7 @@ export function Homepage({
               {announcements.length > 0 && (
                 <div aria-labelledby="announcements-heading">
                   <p className="text-xs font-semibold uppercase tracking-wider text-[#1D6CE0]">
-                    Announcements · newest 3 live
+                    Announcements · up to 5 live
                   </p>
                   <h2
                     id="announcements-heading"

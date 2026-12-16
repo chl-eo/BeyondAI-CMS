@@ -1,8 +1,12 @@
 import type { Prisma, PrismaClient } from "../../generated/prisma/client";
+import { extractAnnouncementMediaIds } from "../../features/announcements/rich-text";
 import {
+  MAX_ACTIVE_ANNOUNCEMENTS,
+  PUBLIC_ANNOUNCEMENT_LIMIT,
   selectPublicAnnouncements,
   validateAnnouncementContent,
   validateAnnouncementPublish,
+  validateAnnouncementRevert,
   validateAnnouncementReview,
   validateAnnouncementStartDraft,
   validateAnnouncementSubmit,
@@ -10,15 +14,26 @@ import {
   validateCreateAnnouncementInput,
   validateSaveAnnouncementDraft,
 } from "../../features/announcements/rules";
-import { isRevisionId, publishTransition, reviewTransition, submissionTransition } from "../../features/homepage/revision";
+import {
+  isRevisionId,
+  MAX_REVERT_VERSIONS_BACK,
+  publishTransition,
+  reviewTransition,
+  selectRevertibleRevisionIds,
+  selectRevertTargetMap,
+  submissionTransition,
+} from "../../features/homepage/revision";
 
-type AnnouncementDatabase = Pick<Prisma.TransactionClient, "site" | "announcement" | "announcementRevision" | "announcementEvent" | "$queryRaw">;
+type AnnouncementDatabase = Pick<Prisma.TransactionClient, "site" | "announcement" | "announcementRevision" | "announcementEvent" | "$queryRaw"> & {
+  mediaAsset?: Pick<Prisma.TransactionClient["mediaAsset"], "count">;
+};
 export type AnnouncementActor = { id: string; name: string };
 
 export type PublicAnnouncement = {
   id: string;
   title: string;
   summary: string;
+  fullContent: string;
   publishedAt: string;
 };
 
@@ -28,6 +43,7 @@ export type StaffAnnouncementRevision = {
   status: string;
   title: string;
   summary: string;
+  fullContent: string;
   version: number;
   baseRevisionId: string | null;
   updatedAt: string;
@@ -35,6 +51,7 @@ export type StaffAnnouncementRevision = {
   feedback: { actorName: string; reason: string; createdAt: string } | null;
   approval: { actorName: string; createdAt: string } | null;
   withdrawal: { actorName: string; reason: string; createdAt: string } | null;
+  revertNote: { actorName: string; reason: string; createdAt: string } | null;
 };
 
 export type StaffAnnouncementItem = {
@@ -54,6 +71,7 @@ const revisionSelect = {
   status: true,
   title: true,
   summary: true,
+  fullContent: true,
   version: true,
   baseRevisionId: true,
   updatedAt: true,
@@ -69,6 +87,7 @@ type RawAnnouncementRevision = {
   status: string;
   title: string;
   summary: string;
+  fullContent: string;
   version: number;
   baseRevisionId: string | null;
   updatedAt: Date;
@@ -80,12 +99,15 @@ function mapRevision(raw: RawAnnouncementRevision): StaffAnnouncementRevision {
   const feedback = raw.events.find(e => e.kind === "CHANGES_REQUESTED" && e.revisionVersion === raw.version);
   const approval = raw.events.find(e => e.kind === "APPROVED" && e.revisionVersion === raw.version);
   const withdrawal = raw.events.find(e => e.kind === "WITHDRAWN" && e.revisionVersion === raw.version);
+  const createdEvent = raw.events.find(e => e.kind === "CREATED");
+  const isRevertNote = Boolean(createdEvent?.note?.startsWith("Reverted to Revision "));
   return {
     id: raw.id,
     number: raw.number,
     status: raw.status,
     title: raw.title,
     summary: raw.summary,
+    fullContent: raw.fullContent,
     version: raw.version,
     baseRevisionId: raw.baseRevisionId,
     updatedAt: raw.updatedAt.toISOString(),
@@ -93,6 +115,9 @@ function mapRevision(raw: RawAnnouncementRevision): StaffAnnouncementRevision {
     feedback: feedback ? { actorName: feedback.actorName, reason: feedback.note || "", createdAt: feedback.createdAt.toISOString() } : null,
     approval: approval ? { actorName: approval.actorName, createdAt: approval.createdAt.toISOString() } : null,
     withdrawal: withdrawal ? { actorName: withdrawal.actorName, reason: withdrawal.note || "", createdAt: withdrawal.createdAt.toISOString() } : null,
+    revertNote: createdEvent && isRevertNote && createdEvent.note
+      ? { actorName: createdEvent.actorName, reason: createdEvent.note, createdAt: createdEvent.createdAt.toISOString() }
+      : null,
   };
 }
 
@@ -108,12 +133,12 @@ export async function readPublicAnnouncements(
       liveRevision: { status: "PUBLISHED" },
     },
     orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
-    take: 3,
+    take: PUBLIC_ANNOUNCEMENT_LIMIT,
     select: {
       id: true,
       publishedAt: true,
       withdrawnAt: true,
-      liveRevision: { select: { status: true, title: true, summary: true } },
+      liveRevision: { select: { status: true, title: true, summary: true, fullContent: true } },
     },
   });
 
@@ -124,6 +149,7 @@ export async function readPublicAnnouncements(
         id: row.id,
         title: row.liveRevision!.title,
         summary: row.liveRevision!.summary,
+        fullContent: row.liveRevision!.fullContent,
         status: row.liveRevision!.status,
         publishedAt: row.publishedAt!.toISOString(),
         withdrawnAt: row.withdrawnAt ? row.withdrawnAt.toISOString() : null,
@@ -134,6 +160,7 @@ export async function readPublicAnnouncements(
     id: item.id,
     title: item.title,
     summary: item.summary,
+    fullContent: item.fullContent,
     publishedAt: item.publishedAt,
   }));
 }
@@ -149,7 +176,7 @@ export async function readPublicAnnouncementById(
     select: {
       id: true,
       publishedAt: true,
-      liveRevision: { select: { status: true, title: true, summary: true } },
+      liveRevision: { select: { status: true, title: true, summary: true, fullContent: true } },
     },
   });
   if (!row || !row.publishedAt || row.liveRevision?.status !== "PUBLISHED") return null;
@@ -157,6 +184,7 @@ export async function readPublicAnnouncementById(
     id: row.id,
     title: row.liveRevision.title,
     summary: row.liveRevision.summary,
+    fullContent: row.liveRevision.fullContent,
     publishedAt: row.publishedAt.toISOString(),
   };
 }
@@ -217,8 +245,35 @@ export async function readStaffAnnouncements(
 
 export type AnnouncementMutationResult =
   | { kind: "created" | "saved" | "submitted" | "alreadySubmitted" | "approved" | "alreadyApproved" | "returned" | "alreadyReturned" | "published" | "alreadyPublished" | "withdrawn"; announcementId: string; revisionId: string; version: number }
-  | { kind: "invalid"; message: string; field?: "title" | "summary" | "reason" }
-  | { kind: "forbidden" | "conflict"; message: string };
+  | { kind: "invalid"; message: string; field?: "title" | "summary" | "fullContent" | "reason" }
+  | { kind: "forbidden" | "conflict"; message: string; code?: "MAX_ACTIVE_ANNOUNCEMENTS" };
+
+async function countActiveLiveAnnouncements(
+  database: Pick<Prisma.TransactionClient, "announcement">,
+  siteId: string,
+) {
+  return database.announcement.count({
+    where: {
+      siteId,
+      withdrawnAt: null,
+      liveRevisionId: { not: null },
+      liveRevision: { status: "PUBLISHED" },
+    },
+  });
+}
+
+async function verifyFullContentMediaAssets(
+  database: AnnouncementDatabase,
+  fullContent: string,
+  siteId: string,
+) {
+  const mediaIds = extractAnnouncementMediaIds(fullContent);
+  if (mediaIds.length === 0 || !database.mediaAsset) return true;
+  const count = await database.mediaAsset.count({
+    where: { siteId, id: { in: mediaIds } },
+  });
+  return count === mediaIds.length;
+}
 
 export async function createAnnouncementDraft(
   database: AnnouncementDatabase,
@@ -229,6 +284,25 @@ export async function createAnnouncementDraft(
   const parsed = validateCreateAnnouncementInput(value);
   if (!parsed.valid) return { kind: "invalid", message: parsed.message, field: parsed.field };
 
+  await database.$queryRaw`SELECT id FROM "Site" WHERE id = ${siteId} FOR UPDATE`;
+  const activeCount = await countActiveLiveAnnouncements(database, siteId);
+  if (activeCount >= MAX_ACTIVE_ANNOUNCEMENTS) {
+    return {
+      kind: "conflict",
+      code: "MAX_ACTIVE_ANNOUNCEMENTS",
+      message: `There are already ${MAX_ACTIVE_ANNOUNCEMENTS} running announcements. Withdraw one live announcement before adding another.`,
+    };
+  }
+
+  const assetsValid = await verifyFullContentMediaAssets(database, parsed.input.fullContent, siteId);
+  if (!assetsValid) {
+    return {
+      kind: "invalid",
+      field: "fullContent",
+      message: "One or more uploaded images in full information could not be found. Re-upload the image and try again.",
+    };
+  }
+
   const announcement = await database.announcement.create({
     data: {
       siteId,
@@ -238,6 +312,7 @@ export async function createAnnouncementDraft(
           status: "DRAFT",
           title: parsed.input.title,
           summary: parsed.input.summary,
+          fullContent: parsed.input.fullContent,
           version: 1,
         },
       },
@@ -269,6 +344,16 @@ export async function saveAnnouncementDraft(
   if (!parsed.valid) return { kind: "invalid", message: parsed.message, field: parsed.field };
   const input = parsed.input;
 
+  const assetsValid = await verifyFullContentMediaAssets(database, input.fullContent, siteId);
+  if (!assetsValid) {
+    return {
+      kind: "invalid",
+      field: "fullContent",
+      message: "One or more uploaded images in full information could not be found. Re-upload the image and try again.",
+    };
+  }
+
+  await database.$queryRaw`SELECT id FROM "Site" WHERE id = ${siteId} FOR UPDATE`;
   const locked = await database.$queryRaw<{ id: string }[]>`SELECT id FROM "Announcement" WHERE id = ${input.announcementId} AND "siteId" = ${siteId} FOR UPDATE`;
   if (locked.length === 0) return { kind: "conflict", message: "Announcement not found." };
 
@@ -283,7 +368,7 @@ export async function saveAnnouncementDraft(
 
   const updated = await database.announcementRevision.updateMany({
     where: { id: latest.id, announcementId: input.announcementId, status: "DRAFT", version: input.version, liveFor: null },
-    data: { title: input.title, summary: input.summary, version: { increment: 1 } },
+    data: { title: input.title, summary: input.summary, fullContent: input.fullContent, version: { increment: 1 } },
   });
   if (updated.count !== 1) return { kind: "conflict", message: "This announcement draft changed. Reload and try again." };
   await database.announcement.update({ where: { id: input.announcementId }, data: { updatedAt: new Date() } });
@@ -299,6 +384,7 @@ export async function startAnnouncementDraft(
   const input = validateAnnouncementStartDraft(value);
   if (!input) return { kind: "invalid", message: "Confirm starting a new announcement draft." };
 
+  await database.$queryRaw`SELECT id FROM "Site" WHERE id = ${siteId} FOR UPDATE`;
   const locked = await database.$queryRaw<{ id: string }[]>`SELECT id FROM "Announcement" WHERE id = ${input.announcementId} AND "siteId" = ${siteId} FOR UPDATE`;
   if (locked.length === 0) return { kind: "conflict", message: "Announcement not found." };
 
@@ -344,6 +430,7 @@ export async function startAnnouncementDraft(
       status: "DRAFT",
       title: latest.title,
       summary: latest.summary,
+      fullContent: latest.fullContent,
       version: 1,
       baseRevisionId: announcement.liveRevisionId,
     },
@@ -371,6 +458,7 @@ export async function submitAnnouncementRevision(
   const input = validateAnnouncementSubmit(value);
   if (!input) return { kind: "invalid", message: "Confirm submitting this announcement revision." };
 
+  await database.$queryRaw`SELECT id FROM "Site" WHERE id = ${siteId} FOR UPDATE`;
   const locked = await database.$queryRaw<{ id: string }[]>`SELECT id FROM "Announcement" WHERE id = ${input.announcementId} AND "siteId" = ${siteId} FOR UPDATE`;
   if (locked.length === 0) return { kind: "conflict", message: "Announcement not found." };
 
@@ -390,7 +478,7 @@ export async function submitAnnouncementRevision(
     if (!event || event.revisionVersion !== latest.version) return { kind: "conflict", message: "Submission record missing." };
     return { kind: "alreadySubmitted", announcementId: input.announcementId, revisionId: latest.id, version: latest.version };
   }
-  const checked = validateAnnouncementContent(latest.title, latest.summary);
+  const checked = validateAnnouncementContent(latest.title, latest.summary, latest.fullContent);
   if (!checked.valid) return { kind: "invalid", message: checked.message, field: checked.field };
 
   const updated = await database.announcementRevision.updateMany({
@@ -421,6 +509,7 @@ export async function reviewAnnouncementRevision(
   if (!parsed.valid) return { kind: "invalid", message: parsed.message, field: parsed.field };
   const input = parsed.input;
 
+  await database.$queryRaw`SELECT id FROM "Site" WHERE id = ${siteId} FOR UPDATE`;
   const locked = await database.$queryRaw<{ id: string }[]>`SELECT id FROM "Announcement" WHERE id = ${input.announcementId} AND "siteId" = ${siteId} FOR UPDATE`;
   if (locked.length === 0) return { kind: "conflict", message: "Announcement not found." };
 
@@ -490,6 +579,7 @@ export async function publishAnnouncementRevision(
   const input = validateAnnouncementPublish(value);
   if (!input) return { kind: "invalid", message: "Confirm the exact approved notice before publishing." };
 
+  await database.$queryRaw`SELECT id FROM "Site" WHERE id = ${siteId} FOR UPDATE`;
   const locked = await database.$queryRaw<{ id: string }[]>`SELECT id FROM "Announcement" WHERE id = ${input.announcementId} AND "siteId" = ${siteId} FOR UPDATE`;
   if (locked.length === 0) return { kind: "conflict", message: "Announcement not found." };
 
@@ -526,6 +616,17 @@ export async function publishAnnouncementRevision(
     return { kind: "conflict", message: "The live notice changed or was withdrawn. Request a fresh review before publishing." };
   }
 
+  if (!announcement.liveRevisionId) {
+    const activeCount = await countActiveLiveAnnouncements(database, siteId);
+    if (activeCount >= MAX_ACTIVE_ANNOUNCEMENTS) {
+      return {
+        kind: "conflict",
+        code: "MAX_ACTIVE_ANNOUNCEMENTS",
+        message: `There are already ${MAX_ACTIVE_ANNOUNCEMENTS} running announcements. Withdraw one live announcement before publishing another.`,
+      };
+    }
+  }
+
   const [approvedEvent, submittedEvent] = await Promise.all([
     database.announcementEvent.findUnique({ where: { revisionId_kind: { revisionId: latest.id, kind: "APPROVED" } }, select: { revisionVersion: true } }),
     database.announcementEvent.findUnique({ where: { revisionId_kind: { revisionId: latest.id, kind: "SUBMITTED" } }, select: { actorId: true } }),
@@ -537,7 +638,7 @@ export async function publishAnnouncementRevision(
     return { kind: "forbidden", message: "You cannot publish your own notice submission." };
   }
 
-  const checked = validateAnnouncementContent(latest.title, latest.summary);
+  const checked = validateAnnouncementContent(latest.title, latest.summary, latest.fullContent);
   if (!checked.valid) return { kind: "invalid", message: checked.message, field: checked.field };
 
   const updatedRev = await database.announcementRevision.updateMany({
@@ -577,6 +678,7 @@ export async function withdrawAnnouncement(
   if (!parsed.valid) return { kind: "invalid", message: parsed.message, field: parsed.field };
   const input = parsed.input;
 
+  await database.$queryRaw`SELECT id FROM "Site" WHERE id = ${siteId} FOR UPDATE`;
   const locked = await database.$queryRaw<{ id: string }[]>`SELECT id FROM "Announcement" WHERE id = ${input.announcementId} AND "siteId" = ${siteId} FOR UPDATE`;
   if (locked.length === 0) return { kind: "conflict", message: "Announcement not found." };
 
@@ -643,6 +745,107 @@ export async function withdrawAnnouncement(
   return { kind: "withdrawn", announcementId: announcement.id, revisionId: liveRev.id, version: liveRev.version };
 }
 
+export async function revertAnnouncementRevision(
+  database: AnnouncementDatabase,
+  value: unknown,
+  actor: AnnouncementActor,
+  siteId = "main",
+): Promise<AnnouncementMutationResult> {
+  const parsed = validateAnnouncementRevert(value);
+  if (!parsed.valid) return { kind: "invalid", message: parsed.message, field: parsed.field };
+  const input = parsed.input;
+
+  await database.$queryRaw`SELECT id FROM "Site" WHERE id = ${siteId} FOR UPDATE`;
+  const locked = await database.$queryRaw<{ id: string }[]>`SELECT id FROM "Announcement" WHERE id = ${input.announcementId} AND "siteId" = ${siteId} FOR UPDATE`;
+  if (locked.length === 0) return { kind: "conflict", message: "Announcement not found." };
+
+  const announcement = await database.announcement.findUnique({
+    where: { id: input.announcementId },
+    select: { liveRevisionId: true },
+  });
+  const source = await database.announcementRevision.findFirst({
+    where: { id: input.sourceRevisionId, announcementId: input.announcementId },
+    select: { id: true, number: true, status: true, title: true, summary: true, fullContent: true },
+  });
+  const latest = await database.announcementRevision.findFirst({
+    where: { announcementId: input.announcementId },
+    orderBy: { number: "desc" },
+    select: { id: true, number: true, version: true, status: true, updatedAt: true },
+  });
+  if (!announcement || !source || !latest) {
+    return { kind: "conflict", message: "The selected notice revision could not be found." };
+  }
+  if (source.id === latest.id && latest.status === "DRAFT") {
+    return { kind: "conflict", message: "This notice revision is already the current editable draft." };
+  }
+  if (announcement.liveRevisionId && source.id === announcement.liveRevisionId && source.status === "PUBLISHED") {
+    return { kind: "conflict", message: "The selected notice version is already the currently deployed live version." };
+  }
+  const allNoticeRevs = await database.announcementRevision.findMany({
+    where: { announcementId: input.announcementId },
+    orderBy: { number: "desc" },
+    select: { id: true, number: true, status: true },
+  });
+  const revertibleIds = selectRevertibleRevisionIds(allNoticeRevs, announcement.liveRevisionId);
+  if (!revertibleIds.has(source.id)) {
+    return {
+      kind: "conflict",
+      message: `Only the last ${MAX_REVERT_VERSIONS_BACK} published versions can be reverted to their previous version.`,
+    };
+  }
+
+  // Roll back the live announcement pointer immediately to the previous published revision.
+  await database.announcement.update({
+    where: { id: input.announcementId },
+    data: { liveRevisionId: source.id, withdrawnAt: null, updatedAt: new Date() },
+  });
+
+  if (["DRAFT", "IN_REVIEW", "CHANGES_REQUESTED", "APPROVED"].includes(latest.status)) {
+    const replaced = await database.announcementRevision.updateMany({
+      where: { id: latest.id, announcementId: input.announcementId, status: latest.status, version: latest.version },
+      data: { status: "REPLACED", updatedAt: latest.updatedAt },
+    });
+    if (replaced.count !== 1) {
+      return { kind: "conflict", message: "The notice changed while reverting. Reload history and try again." };
+    }
+    await database.announcementEvent.create({
+      data: {
+        revisionId: latest.id,
+        revisionVersion: latest.version,
+        kind: "REPLACED",
+        actorId: actor.id,
+        actorName: actor.name,
+        note: `Replaced by reverted draft from Revision ${source.number}`,
+      },
+    });
+  }
+
+  const created = await database.announcementRevision.create({
+    data: {
+      announcementId: input.announcementId,
+      number: latest.number + 1,
+      status: "DRAFT",
+      title: source.title,
+      summary: source.summary,
+      fullContent: source.fullContent,
+      version: 1,
+      baseRevisionId: source.id,
+    },
+  });
+  await database.announcementEvent.create({
+    data: {
+      revisionId: created.id,
+      revisionVersion: created.version,
+      kind: "CREATED",
+      actorId: actor.id,
+      actorName: actor.name,
+      note: `Reverted to Revision ${source.number}: ${input.reason}`,
+    },
+  });
+  await database.announcement.update({ where: { id: input.announcementId }, data: { updatedAt: new Date() } });
+  return { kind: "created", announcementId: input.announcementId, revisionId: created.id, version: created.version };
+}
+
 export type AnnouncementHistoryRevision = {
   announcementId: string;
   revisionId: string;
@@ -652,9 +855,12 @@ export type AnnouncementHistoryRevision = {
   summary: string;
   status: string;
   isLive: boolean;
+  canRevert: boolean;
+  revertTarget: { id: string; number: number } | null;
   updatedAt: string;
   feedback: { actorName: string; reason: string; createdAt: string } | null;
   withdrawal: { actorName: string; reason: string; createdAt: string } | null;
+  revertNote: { actorName: string; reason: string; createdAt: string } | null;
 };
 
 export type AnnouncementHistoryEvent = {
@@ -705,8 +911,26 @@ export async function readAnnouncementHistory(
     }),
   ]);
 
+  const revisionsByAnnouncement = new Map<string, { liveRevisionId: string | null; list: { id: string; number: number; status: string }[] }>();
+  for (const raw of rawRevisions) {
+    const existing = revisionsByAnnouncement.get(raw.announcementId);
+    if (existing) {
+      existing.list.push({ id: raw.id, number: raw.number, status: raw.status });
+    } else {
+      revisionsByAnnouncement.set(raw.announcementId, {
+        liveRevisionId: raw.announcement.liveRevisionId,
+        list: [{ id: raw.id, number: raw.number, status: raw.status }],
+      });
+    }
+  }
+  const revertTargetsByAnnouncement = new Map<string, Map<string, { targetId: string; targetNumber: number }>>();
+  for (const [annId, group] of revisionsByAnnouncement) {
+    revertTargetsByAnnouncement.set(annId, selectRevertTargetMap(group.list, group.liveRevisionId));
+  }
+
   const revisions: AnnouncementHistoryRevision[] = rawRevisions.map(raw => {
     const mapped = mapRevision(raw);
+    const target = revertTargetsByAnnouncement.get(raw.announcementId)?.get(mapped.id) ?? null;
     return {
       announcementId: raw.announcementId,
       revisionId: mapped.id,
@@ -716,9 +940,12 @@ export async function readAnnouncementHistory(
       summary: mapped.summary,
       status: mapped.status,
       isLive: raw.announcement.liveRevisionId === mapped.id && mapped.status === "PUBLISHED",
+      canRevert: Boolean(target),
+      revertTarget: target ? { id: target.targetId, number: target.targetNumber } : null,
       updatedAt: mapped.updatedAt,
       feedback: mapped.feedback,
       withdrawal: mapped.withdrawal,
+      revertNote: mapped.revertNote,
     };
   });
 
@@ -747,5 +974,6 @@ export function createAnnouncementStore(database: PrismaClient, siteId = "main")
     review: (value: unknown, actor: AnnouncementActor) => database.$transaction(tx => reviewAnnouncementRevision(tx, value, actor, siteId)),
     publish: (value: unknown, actor: AnnouncementActor) => database.$transaction(tx => publishAnnouncementRevision(tx, value, actor, siteId)),
     withdraw: (value: unknown, actor: AnnouncementActor) => database.$transaction(tx => withdrawAnnouncement(tx, value, actor, siteId)),
+    revert: (value: unknown, actor: AnnouncementActor) => database.$transaction(tx => revertAnnouncementRevision(tx, value, actor, siteId)),
   };
 }

@@ -1,7 +1,7 @@
 import { authorizeStaff, StaffAccessError } from "../auth/authorize";
 import type { StaffAuth } from "../auth/config";
 import { privateJson as json, readJsonBody } from "../http/json";
-import type { RestoreStore } from "./history";
+import type { RestoreStore, RevertStore } from "./history";
 import type { HomepagePreview } from "./preview";
 import type { PublishStore } from "./publish";
 import type { ReviewStore } from "./review";
@@ -105,5 +105,32 @@ export async function handleHomepageRestore(auth: StaffAuth, request: Request, o
   } catch (error) {
     if (error instanceof StaffAccessError) return json({ message: "Staff access denied." }, error.status);
     return json({ message: "Could not restore this revision as a draft." }, 500);
+  }
+}
+
+export async function handleHomepageRevert(
+  auth: StaffAuth,
+  request: Request,
+  origin: string,
+  store: RevertStore,
+  onReverted?: () => void,
+) {
+  try {
+    if (request.method !== "POST") return json({ message: "Request denied." }, 405);
+    if (request.headers.get("origin") !== origin) return json({ message: "Request denied." }, 403);
+    const session = await authorizeStaff(auth, request.headers, "history", "revert");
+    if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
+      return json({ message: "Send the revert request as JSON." }, 415);
+    }
+    const body = await readJsonBody(request, 8192);
+    if (body.error) return json({ message: "The revert request is invalid or too large." }, body.error === "tooLarge" ? 413 : 400);
+    const result = await store.revert(body.value, { id: session.user.id, name: session.user.name });
+    if (result.kind === "invalid") return json({ message: result.message, field: result.field }, 400);
+    if (result.kind === "conflict") return json({ message: result.message }, 409);
+    onReverted?.();
+    return json(result);
+  } catch (error) {
+    if (error instanceof StaffAccessError) return json({ message: "Staff access denied." }, error.status);
+    return json({ message: "Could not revert this revision for the editor." }, 500);
   }
 }

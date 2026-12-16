@@ -10,6 +10,7 @@ import {
   validatePhotoByteSize,
   validatePhotoDimensions,
 } from "../../features/media/photo";
+import { extractAnnouncementMediaIds } from "../../features/announcements/rich-text";
 import { isRevisionId } from "../../features/homepage/revision";
 
 const STORAGE_KEY_PATTERN = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.webp$/i;
@@ -178,13 +179,17 @@ export async function uploadHomepagePhoto(
 }
 
 export async function readPublicLiveMedia(
-  database: Pick<Prisma.TransactionClient, "site">,
+  database: Pick<Prisma.TransactionClient, "site"> & {
+    announcement?: Pick<Prisma.TransactionClient["announcement"], "findMany">;
+    mediaAsset?: Pick<Prisma.TransactionClient["mediaAsset"], "findFirst">;
+  },
   assetId: unknown,
   options: { storageDir?: string; siteId?: string } = {},
 ) {
   if (!isRevisionId(assetId)) return null;
+  const siteId = options.siteId ?? "main";
   const site = await database.site.findUnique({
-    where: { id: options.siteId ?? "main" },
+    where: { id: siteId },
     select: {
       liveRevision: {
         select: {
@@ -196,12 +201,36 @@ export async function readPublicLiveMedia(
     },
   });
   const live = site?.liveRevision;
-  if (!live || live.status !== "PUBLISHED") return null;
-  const matched = live.photoAsset?.id === assetId
-    ? live.photoAsset
-    : live.welcomePhotoAsset?.id === assetId
-      ? live.welcomePhotoAsset
-      : null;
+  let matched: { id: string; storageKey: string; mimeType: string } | null = null;
+  if (live && live.status === "PUBLISHED") {
+    matched = live.photoAsset?.id === assetId
+      ? live.photoAsset
+      : live.welcomePhotoAsset?.id === assetId
+        ? live.welcomePhotoAsset
+        : null;
+  }
+
+  if (!matched && database.announcement && database.mediaAsset) {
+    const liveNotices = await database.announcement.findMany({
+      where: {
+        siteId,
+        withdrawnAt: null,
+        publishedAt: { not: null },
+        liveRevision: { status: "PUBLISHED", fullContent: { contains: assetId, mode: "insensitive" } },
+      },
+      select: { liveRevision: { select: { fullContent: true } } },
+    });
+    const referencedInLiveNotice = liveNotices.some(notice =>
+      extractAnnouncementMediaIds(notice.liveRevision?.fullContent ?? "").includes(assetId.toLowerCase()),
+    );
+    if (referencedInLiveNotice) {
+      matched = await database.mediaAsset.findFirst({
+        where: { id: assetId, siteId },
+        select: { id: true, storageKey: true, mimeType: true },
+      });
+    }
+  }
+
   if (!matched) return null;
   const bytes = await readStoredMediaFile(matched.storageKey, options.storageDir ?? resolveMediaStorageDir());
   if (!bytes) return null;
@@ -225,17 +254,32 @@ export async function readStaffMedia(
 }
 
 export async function cleanupUnreferencedMedia(
-  database: Pick<PrismaClient, "mediaAsset">,
+  database: Pick<PrismaClient, "mediaAsset"> & {
+    announcementRevision?: Pick<PrismaClient["announcementRevision"], "findMany">;
+  },
   options: { storageDir?: string; siteId?: string; excludeAssetIds?: string[] } = {},
 ) {
   const storageDir = options.storageDir ?? resolveMediaStorageDir();
   const siteId = options.siteId ?? "main";
+  const excluded = new Set(options.excludeAssetIds ?? []);
+  if (database.announcementRevision) {
+    const noticeRevisions = await database.announcementRevision.findMany({
+      where: { announcement: { siteId }, fullContent: { not: "" } },
+      select: { fullContent: true },
+    });
+    for (const rev of noticeRevisions) {
+      for (const id of extractAnnouncementMediaIds(rev.fullContent)) {
+        excluded.add(id);
+      }
+    }
+  }
+  const excludeList = Array.from(excluded);
   const unused = await database.mediaAsset.findMany({
     where: {
       siteId,
       homepageRevisions: { none: {} },
       welcomeHomepageRevisions: { none: {} },
-      ...(options.excludeAssetIds?.length ? { id: { notIn: options.excludeAssetIds } } : {}),
+      ...(excludeList.length ? { id: { notIn: excludeList } } : {}),
     },
     select: { id: true, storageKey: true },
   });

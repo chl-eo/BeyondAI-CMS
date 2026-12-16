@@ -139,6 +139,79 @@ export function validateRestoreDecision(value: unknown) {
   return { sourceRevisionId: input.sourceRevisionId };
 }
 
+export const MAX_REVERT_VERSIONS_BACK = 3;
+
+export type RevertTargetRef = {
+  targetId: string;
+  targetNumber: number;
+};
+
+/**
+ * Returns a map from each revertible revision row (the currently deployed live version
+ * and the 2 published versions immediately before it, up to `maxBack` rows total) to
+ * its immediate previous published version.
+ */
+export function selectRevertTargetMap(
+  revisions: readonly { id: string; number: number; status: string }[],
+  liveRevisionId: string | null,
+  maxBack = MAX_REVERT_VERSIONS_BACK,
+): Map<string, RevertTargetRef> {
+  const result = new Map<string, RevertTargetRef>();
+  if (!liveRevisionId) return result;
+
+  const publishedChain = revisions
+    .filter(rev => rev.status === "PUBLISHED")
+    .slice()
+    .sort((a, b) => b.number - a.number);
+
+  const liveIndex = publishedChain.findIndex(rev => rev.id === liveRevisionId);
+  if (liveIndex === -1) return result;
+
+  const fromLive = publishedChain.slice(liveIndex);
+  const limit = Math.min(maxBack, fromLive.length - 1);
+  for (let index = 0; index < limit; index += 1) {
+    const current = fromLive[index];
+    const previous = fromLive[index + 1];
+    if (current && previous) {
+      result.set(current.id, { targetId: previous.id, targetNumber: previous.number });
+    }
+  }
+  return result;
+}
+
+export function selectRevertibleRevisionIds(
+  revisions: readonly { id: string; number: number; status: string }[],
+  liveRevisionId: string | null,
+  maxBack = MAX_REVERT_VERSIONS_BACK,
+): Set<string> {
+  const map = selectRevertTargetMap(revisions, liveRevisionId, maxBack);
+  return new Set(Array.from(map.values()).map(entry => entry.targetId));
+}
+
+export function validateRevertDecision(value: unknown):
+  | { valid: true; input: { sourceRevisionId: string; reason: string } }
+  | { valid: false; message: string; field?: "reason" } {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return { valid: false, message: "Confirm reverting the selected revision and explain what should change." };
+  }
+  const input = value as Record<string, unknown>;
+  if (Object.keys(input).some(key => !["sourceRevisionId", "reason", "confirmed"].includes(key)) ||
+      !isRevisionId(input.sourceRevisionId) || input.confirmed !== true) {
+    return { valid: false, message: "The revert request is invalid. Reload history and try again." };
+  }
+  const checked = validateReviewReason(input.reason);
+  if (!checked.valid) {
+    return { valid: false, field: "reason", message: checked.message };
+  }
+  return {
+    valid: true,
+    input: {
+      sourceRevisionId: input.sourceRevisionId,
+      reason: checked.reason,
+    },
+  };
+}
+
 export function validateStartDraftDecision(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const input = value as Record<string, unknown>;

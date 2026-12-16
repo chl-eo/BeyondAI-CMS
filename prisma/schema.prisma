@@ -149,6 +149,7 @@ model AnnouncementRevision {
   status           AnnouncementRevisionStatus @default(DRAFT)
   title            String
   summary          String
+  fullContent      String                     @default("")
   version          Int                        @default(1)
   baseRevisionId   String?
   createdAt        DateTime                   @default(now())

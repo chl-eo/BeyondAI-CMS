@@ -51,14 +51,26 @@ export type RevisionSnapshot = {
   savedAt: string;
   submission: { actorName: string; submittedAt: string } | null;
   feedback: { actorName: string; reason: string; createdAt: string } | null;
+  restoration?: { actorName: string; reason: string; createdAt: string } | null;
   approval: { actorName: string; approvedAt: string } | null;
   publication: { actorName: string; publishedAt: string } | null;
 };
+
+const DEFAULT_RESTORE_NOTE_PATTERN = /^Restored from Revision \d+$/;
+
+export function extractRevertReason(note: string | null | undefined): string | null {
+  if (!note) return null;
+  const trimmed = note.trim();
+  if (!trimmed || DEFAULT_RESTORE_NOTE_PATTERN.test(trimmed)) return null;
+  return trimmed;
+}
 
 export function toRevisionSnapshot(revision: RawRevision): RevisionSnapshot {
   const content = normalizeHomepageContent(revision.headline, revision.content);
   const submitted = revision.events.find(e => e.kind === "SUBMITTED" && e.revisionVersion === revision.version);
   const returned = revision.events.find(e => e.kind === "CHANGES_REQUESTED" && e.revisionVersion === revision.version);
+  const restored = revision.events.find(e => e.kind === "RESTORED");
+  const restoredReason = extractRevertReason(restored?.note);
   const approved = revision.events.find(e => e.kind === "APPROVED" && e.revisionVersion === revision.version);
   const published = revision.events.find(e => e.kind === "PUBLISHED" && e.revisionVersion === revision.version);
 
@@ -76,6 +88,9 @@ export function toRevisionSnapshot(revision: RawRevision): RevisionSnapshot {
     savedAt: revision.updatedAt.toISOString(),
     submission: submitted ? { actorName: submitted.actorName, submittedAt: submitted.createdAt.toISOString() } : null,
     feedback: returned ? { actorName: returned.actorName, reason: returned.note || "", createdAt: returned.createdAt.toISOString() } : null,
+    restoration: restored && restoredReason
+      ? { actorName: restored.actorName, reason: restoredReason, createdAt: restored.createdAt.toISOString() }
+      : null,
     approval: approved ? { actorName: approved.actorName, approvedAt: approved.createdAt.toISOString() } : null,
     publication: published ? { actorName: published.actorName, publishedAt: published.createdAt.toISOString() } : null,
   };

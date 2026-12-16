@@ -22,14 +22,14 @@ export async function handleAnnouncementMutation(
     if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
       return json({ message: "Send the request as JSON." }, 415);
     }
-    const body = await readJsonBody(request, 8192);
+    const body = await readJsonBody(request, 65536);
     if (body.error) {
       return json({ message: "The request is invalid or too large." }, body.error === "tooLarge" ? 413 : 400);
     }
     const result = await execute(body.value, { id: session.user.id, name: session.user.name });
     if (result.kind === "invalid") return json({ message: result.message, field: result.field }, 400);
     if (result.kind === "forbidden") return json({ message: result.message }, 403);
-    if (result.kind === "conflict") return json({ message: result.message }, 409);
+    if (result.kind === "conflict") return json({ message: result.message, ...(result.code ? { code: result.code } : {}) }, 409);
     onSuccess?.(result);
     return json(result);
   } catch (error) {

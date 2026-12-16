@@ -163,3 +163,46 @@ test("switching between all seven sections preserves unsaved edits and validates
   await waitFor(() => expect(screen.getByText("Revision 2 · Version 2")).toBeInTheDocument());
   expect(JSON.parse(String(fetch.mock.calls[0][1]?.body)).content).toEqual(expectedContent);
 });
+
+test("each program card Save button enables and saves only that individual program", async () => {
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    Response.json({
+      draft: {
+        ...draft,
+        version: 2,
+        content: { ...draft.content, programCs: "Updated CS program description." },
+      },
+    }),
+  );
+  render(<HeadlineEditor initialDraft={draft} />);
+  fireEvent.click(screen.getByRole("button", { name: "Programs" }));
+
+  const saveButtons = screen.getAllByRole("button", { name: "Save" });
+  expect(saveButtons).toHaveLength(3);
+  saveButtons.forEach(btn => expect(btn).toBeDisabled());
+
+  // Edit Computer Science and Psychology, then click ONLY Computer Science's Save button.
+  fireEvent.change(screen.getByLabelText("Computer Science description"), {
+    target: { value: "Updated CS program description." },
+  });
+  expect(saveButtons[0]).toBeEnabled();
+  expect(saveButtons[1]).toBeDisabled();
+  expect(saveButtons[2]).toBeDisabled();
+
+  fireEvent.change(screen.getByLabelText("Psychology description"), {
+    target: { value: "Unsaved Psychology edit." },
+  });
+  expect(saveButtons[1]).toBeEnabled();
+  expect(saveButtons[2]).toBeDisabled();
+
+  fireEvent.click(saveButtons[0]);
+  await waitFor(() => expect(screen.getByText("Revision 2 · Version 2")).toBeInTheDocument());
+
+  // Only Computer Science was sent to the server; Psychology's unsaved edit stayed local and dirty!
+  const sentPayload = JSON.parse(String(fetch.mock.calls[0][1]?.body));
+  expect(sentPayload.content.programCs).toBe("Updated CS program description.");
+  expect(sentPayload.content.programPsych).toBe(draft.content.programPsych);
+  expect(screen.getByLabelText("Psychology description")).toHaveValue("Unsaved Psychology edit.");
+  expect(saveButtons[0]).toBeDisabled();
+  expect(saveButtons[1]).toBeEnabled();
+});

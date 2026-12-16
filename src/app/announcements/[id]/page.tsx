@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { AnnouncementBody } from "@/components/announcement-body";
+import { hasAnnouncementFullContent } from "@/features/announcements/rich-text";
 import { getDatabase } from "@/server/db";
 import { readPublicAnnouncementById } from "@/server/announcements/service";
 
@@ -60,9 +62,14 @@ export default async function AnnouncementDetailPage({
           <h1 className="mt-4 font-display text-3xl font-bold tracking-tight text-[#0F223D] sm:text-4xl">
             {announcement.title}
           </h1>
-          <p className="mt-6 whitespace-pre-wrap wrap-anywhere text-base leading-relaxed text-[#4E627A]">
+          <p className="mt-5 rounded-2xl border border-[#E4EAF2] bg-[#EEF5FC]/70 px-5 py-4 whitespace-pre-wrap wrap-anywhere text-base font-medium leading-relaxed text-[#0F223D]">
             {announcement.summary}
           </p>
+          {hasAnnouncementFullContent(announcement.fullContent) && (
+            <div className="mt-7 border-t border-[#E4EAF2] pt-6">
+              <AnnouncementBody html={announcement.fullContent} mode="public" />
+            </div>
+          )}
           <div className="mt-8 border-t border-[#E4EAF2] pt-6">
             <Link
               href="/#admissions"

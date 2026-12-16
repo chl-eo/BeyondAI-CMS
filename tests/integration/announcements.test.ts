@@ -79,7 +79,7 @@ async function publishNotice(title: string, summary: string) {
   return { announcementId: created.announcementId, revisionId: created.revisionId };
 }
 
-test("announcements follow draft, review, return, approval, explicit publish, newest-3 selection and live-edit isolation", async () => {
+test("announcements follow draft, review, return, approval, explicit publish, up-to-5 live cap, fullContent, and live-edit isolation", async () => {
   expect(await readPublicAnnouncements(database, siteId)).toEqual([]);
 
   // Create, return with feedback, revise, approve (still private!), then publish.
@@ -114,7 +114,9 @@ test("announcements follow draft, review, return, approval, explicit publish, ne
   if (revised.kind !== "created") throw new Error("Expected revised draft.");
   const saved = await database.$transaction(tx => saveAnnouncementDraft(tx, {
     announcementId: first.announcementId, revisionId: revised.revisionId, version: revised.version,
-    title: "Library hours", summary: "Open until 8 PM on weekdays.",
+    title: "Library hours",
+    summary: "Open until 8 PM on weekdays.",
+    fullContent: '<h2>Weekday Hours</h2><p style="text-align: center;">Study rooms stay open until 8 PM.</p><ul><li>North Hall</li></ul>',
   }, siteId));
   if (saved.kind !== "saved") throw new Error("Expected save.");
   await database.$transaction(tx => submitAnnouncementRevision(tx, {
@@ -131,7 +133,10 @@ test("announcements follow draft, review, return, approval, explicit publish, ne
     announcementId: first.announcementId, revisionId: saved.revisionId, version: saved.version,
     expectedLiveRevisionId: null, operationId: randomUUID(), confirmed: true,
   }, reviewerActor, siteId));
-  expect((await readPublicAnnouncementById(database, first.announcementId, siteId))?.summary).toBe("Open until 8 PM on weekdays.");
+  const liveFirst = await readPublicAnnouncementById(database, first.announcementId, siteId);
+  expect(liveFirst?.summary).toBe("Open until 8 PM on weekdays.");
+  expect(liveFirst?.fullContent).toContain("<h2>Weekday Hours</h2>");
+  expect(liveFirst?.fullContent).toContain("<ul><li>North Hall</li></ul>");
 
   // Editing a live notice keeps the live version public until replacement is explicitly published.
   const liveEdit = await database.$transaction(tx => startAnnouncementDraft(tx, { announcementId: first.announcementId, confirmed: true }, editorActor, siteId));
@@ -142,23 +147,31 @@ test("announcements follow draft, review, return, approval, explicit publish, ne
   }, siteId));
   expect((await readPublicAnnouncementById(database, first.announcementId, siteId))?.title).toBe("Library hours");
 
-  // Publish three more notices (4 total live) -> public list returns newest 3 only, with equal-timestamp ID tie-breaker.
+  // Publish four more notices (5 total live) -> public list returns all 5 with equal-timestamp ID tie-breaker.
   const second = await publishNotice("Workshop", "Admission requirements workshop.");
   const third = await publishNotice("Campus tour", "Meet guides at the library.");
   const fourth = await publishNotice("Open seminar", "Join a live critical thinking class.");
+  const fifth = await publishNotice("Studio showcase", "View student portfolio revisions.");
   const equalTime = new Date("2026-12-16T10:00:00.000Z");
   await database.announcement.updateMany({
     where: { id: { in: [third.announcementId, fourth.announcementId] } },
     data: { publishedAt: equalTime },
   });
+  await database.announcement.update({ where: { id: fifth.announcementId }, data: { publishedAt: new Date("2026-12-16T11:00:00.000Z") } });
   await database.announcement.update({ where: { id: second.announcementId }, data: { publishedAt: new Date("2026-12-16T09:00:00.000Z") } });
   await database.announcement.update({ where: { id: first.announcementId }, data: { publishedAt: new Date("2026-12-16T08:00:00.000Z") } });
 
-  const topThree = await readPublicAnnouncements(database, siteId);
-  expect(topThree).toHaveLength(3);
+  const liveFive = await readPublicAnnouncements(database, siteId);
+  expect(liveFive).toHaveLength(5);
   const higherId = third.announcementId > fourth.announcementId ? third.announcementId : fourth.announcementId;
   const lowerId = third.announcementId > fourth.announcementId ? fourth.announcementId : third.announcementId;
-  expect(topThree.map(n => n.id)).toEqual([higherId, lowerId, second.announcementId]);
+  expect(liveFive.map(n => n.id)).toEqual([fifth.announcementId, higherId, lowerId, second.announcementId, first.announcementId]);
+
+  // Attempting to create a 6th notice while 5 are running live is blocked with MAX_ACTIVE_ANNOUNCEMENTS.
+  const blockedSixth = await database.$transaction(tx =>
+    createAnnouncementDraft(tx, { title: "Sixth notice", summary: "Blocked when 5 are live." }, siteId, editorActor),
+  );
+  expect(blockedSixth).toMatchObject({ kind: "conflict", code: "MAX_ACTIVE_ANNOUNCEMENTS" });
 });
 
 test("immediate withdrawal removes a notice publicly, promotes the fourth notice, cancels queued releases and preserves history", async () => {

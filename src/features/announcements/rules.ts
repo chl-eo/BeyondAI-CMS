@@ -6,9 +6,17 @@ import {
   type ReviewDecisionAction,
 } from "../homepage/revision";
 
+import {
+  ANNOUNCEMENT_FULL_CONTENT_HTML_LIMIT,
+  ANNOUNCEMENT_FULL_CONTENT_TEXT_LIMIT,
+  announcementPlainText,
+  sanitizeAnnouncementHtml,
+} from "./rich-text";
+
 export const ANNOUNCEMENT_TITLE_LIMIT = 120;
 export const ANNOUNCEMENT_SUMMARY_LIMIT = 240;
-export const PUBLIC_ANNOUNCEMENT_LIMIT = 3;
+export const PUBLIC_ANNOUNCEMENT_LIMIT = 5;
+export const MAX_ACTIVE_ANNOUNCEMENTS = 5;
 
 function hasDisallowedControlChars(text: string, allowNewlines: boolean) {
   return Array.from(text).some(character => {
@@ -46,43 +54,69 @@ export function validateAnnouncementSummary(value: unknown) {
   return { valid: true as const, summary };
 }
 
-export function validateAnnouncementContent(titleValue: unknown, summaryValue: unknown):
-  | { valid: true; title: string; summary: string }
-  | { valid: false; field: "title" | "summary"; message: string } {
+export function validateAnnouncementFullContent(value: unknown) {
+  if (value === undefined || value === null || value === "") {
+    return { valid: true as const, fullContent: "" };
+  }
+  if (typeof value !== "string") {
+    return { valid: false as const, message: "Full information must be formatted text." };
+  }
+  const sanitized = sanitizeAnnouncementHtml(value);
+  if (Array.from(sanitized).length > ANNOUNCEMENT_FULL_CONTENT_HTML_LIMIT) {
+    return { valid: false as const, message: "Full information is too long. Shorten the content or remove extra formatting." };
+  }
+  if (Array.from(announcementPlainText(sanitized)).length > ANNOUNCEMENT_FULL_CONTENT_TEXT_LIMIT) {
+    return {
+      valid: false as const,
+      message: `Use ${ANNOUNCEMENT_FULL_CONTENT_TEXT_LIMIT.toLocaleString()} text characters or fewer for full information.`,
+    };
+  }
+  return { valid: true as const, fullContent: sanitized };
+}
+
+export function validateAnnouncementContent(
+  titleValue: unknown,
+  summaryValue: unknown,
+  fullContentValue?: unknown,
+):
+  | { valid: true; title: string; summary: string; fullContent: string }
+  | { valid: false; field: "title" | "summary" | "fullContent"; message: string } {
   const title = validateAnnouncementTitle(titleValue);
   if (!title.valid) return { valid: false, field: "title", message: title.message };
   const summary = validateAnnouncementSummary(summaryValue);
   if (!summary.valid) return { valid: false, field: "summary", message: summary.message };
-  return { valid: true, title: title.title, summary: summary.summary };
+  const fullContent = validateAnnouncementFullContent(fullContentValue);
+  if (!fullContent.valid) return { valid: false, field: "fullContent", message: fullContent.message };
+  return { valid: true, title: title.title, summary: summary.summary, fullContent: fullContent.fullContent };
 }
 
 export function validateCreateAnnouncementInput(value: unknown):
-  | { valid: true; input: { title: string; summary: string } }
-  | { valid: false; message: string; field?: "title" | "summary" } {
+  | { valid: true; input: { title: string; summary: string; fullContent: string } }
+  | { valid: false; message: string; field?: "title" | "summary" | "fullContent" } {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return { valid: false, message: "The announcement request is invalid." };
   }
   const input = value as Record<string, unknown>;
-  if (Object.keys(input).some(key => !["title", "summary"].includes(key))) {
+  if (Object.keys(input).some(key => !["title", "summary", "fullContent"].includes(key))) {
     return { valid: false, message: "The announcement request contains unrecognized fields." };
   }
-  const checked = validateAnnouncementContent(input.title, input.summary);
+  const checked = validateAnnouncementContent(input.title, input.summary, input.fullContent);
   if (!checked.valid) return checked;
-  return { valid: true, input: { title: checked.title, summary: checked.summary } };
+  return { valid: true, input: { title: checked.title, summary: checked.summary, fullContent: checked.fullContent } };
 }
 
 export function validateSaveAnnouncementDraft(value: unknown):
-  | { valid: true; input: { announcementId: string; revisionId: string; version: number; title: string; summary: string } }
-  | { valid: false; message: string; field?: "title" | "summary" } {
+  | { valid: true; input: { announcementId: string; revisionId: string; version: number; title: string; summary: string; fullContent: string } }
+  | { valid: false; message: string; field?: "title" | "summary" | "fullContent" } {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return { valid: false, message: "The save request is invalid." };
   }
   const input = value as Record<string, unknown>;
-  if (Object.keys(input).some(key => !["announcementId", "revisionId", "version", "title", "summary"].includes(key)) ||
+  if (Object.keys(input).some(key => !["announcementId", "revisionId", "version", "title", "summary", "fullContent"].includes(key)) ||
       !isRevisionId(input.announcementId) || !isRevisionId(input.revisionId) || !isRevisionVersion(input.version)) {
     return { valid: false, message: "The save request is invalid. Reload announcements and try again." };
   }
-  const checked = validateAnnouncementContent(input.title, input.summary);
+  const checked = validateAnnouncementContent(input.title, input.summary, input.fullContent);
   if (!checked.valid) return checked;
   return {
     valid: true,
@@ -92,6 +126,7 @@ export function validateSaveAnnouncementDraft(value: unknown):
       version: input.version,
       title: checked.title,
       summary: checked.summary,
+      fullContent: checked.fullContent,
     },
   };
 }
@@ -195,6 +230,29 @@ export function validateAnnouncementWithdraw(value: unknown):
     input: {
       announcementId: input.announcementId,
       expectedLiveRevisionId: input.expectedLiveRevisionId,
+      reason: reason.reason,
+    },
+  };
+}
+
+export function validateAnnouncementRevert(value: unknown):
+  | { valid: true; input: { announcementId: string; sourceRevisionId: string; reason: string } }
+  | { valid: false; message: string; field?: "reason" } {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return { valid: false, message: "Confirm reverting the notice and explain what should change." };
+  }
+  const input = value as Record<string, unknown>;
+  if (Object.keys(input).some(key => !["announcementId", "sourceRevisionId", "reason", "confirmed"].includes(key)) ||
+      !isRevisionId(input.announcementId) || !isRevisionId(input.sourceRevisionId) || input.confirmed !== true) {
+    return { valid: false, message: "The revert request is invalid. Reload history and try again." };
+  }
+  const reason = validateReviewReason(input.reason);
+  if (!reason.valid) return { valid: false, field: "reason", message: reason.message };
+  return {
+    valid: true,
+    input: {
+      announcementId: input.announcementId,
+      sourceRevisionId: input.sourceRevisionId,
       reason: reason.reason,
     },
   };

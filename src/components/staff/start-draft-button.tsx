@@ -47,11 +47,15 @@ export function StartDraftButton({
         type="button"
         disabled={pending}
         onClick={start}
-        className="bg-neutral-900 px-5 py-3 text-sm font-semibold text-white disabled:opacity-50"
+        className="rounded-[10px] bg-[#1E3A5F] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#152B47] disabled:opacity-50"
       >
         {pending ? "Creating draft…" : label}
       </button>
-      {error && <p role="alert" className="mt-3 text-sm font-semibold">{error}</p>}
+      {error && (
+        <p role="alert" className="mt-3 rounded-[10px] border border-[#863846]/35 bg-[#F7ECEE]/60 px-3 py-2 text-sm font-medium text-[#863846]">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

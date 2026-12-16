@@ -17,6 +17,7 @@ export type HeadlineDraft = {
   photoAssetId?: string | null;
   updatedAt: string;
   restoredFromNumber?: number | null;
+  revertNote?: { actorName: string; reason: string; createdAt: string } | null;
 };
 
 export type DraftSaveResult =

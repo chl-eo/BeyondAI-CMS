@@ -28,10 +28,10 @@ async function main() {
 
   if (!existsSync(".env.staff")) {
     const credentials = [
-      'EDITOR_EMAIL="editor@mindspire.example"',
-      `EDITOR_PASSWORD="${randomBytes(24).toString("base64url")}"`,
-      'REVIEWER_EMAIL="reviewer@mindspire.example"',
-      `REVIEWER_PASSWORD="${randomBytes(24).toString("base64url")}"`,
+      'EDITOR_EMAIL="editor@mindspire.ai"',
+      'EDITOR_PASSWORD="mindspireE5432"',
+      'REVIEWER_EMAIL="reviewer@mindspire.ai"',
+      'REVIEWER_PASSWORD="mindspireR5432"',
       "",
     ].join("\n");
     writeFileSync(".env.staff", credentials, { mode: 0o600, flag: "wx" });
