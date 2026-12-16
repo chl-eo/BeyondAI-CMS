@@ -28,7 +28,7 @@ Mindspire University is a full-stack public university website and two-role edit
 ### 1. Clone and install dependencies
 
 ```powershell
-git clone <repository-url>
+git clone https://github.com/chl-eo/BeyondAI-CMS
 cd BeyondAI-CMS
 npm.cmd ci
 ```
