@@ -8,7 +8,7 @@ Mindspire University is a full-stack public university website and two-role edit
 
 - **Framework & Language:** Next.js 16 (App Router, Turbopack), React 19, TypeScript 5
 - **Styling & Typography:** Tailwind CSS v4, Plus Jakarta Sans & Inter (`next/font/google`)
-- **Database & ORM:** PostgreSQL 18, Prisma 7 (`@prisma/adapter-pg`, `pg`) with database-level immutability triggers for frozen revisions
+- **Database & ORM:** PostgreSQL 18.7, Prisma 7 (`@prisma/adapter-pg`, `pg`) with database-level immutability triggers for frozen revisions
 - **Authentication & Access Control:** Better Auth (database-backed sessions, hashed passwords, origin checks, persistent rate limiting, server-enforced two-role permissions)
 - **Rich Text & Media Processing:** TipTap v3 (formatted announcement bodies with headings, alignment, lists, blockquotes, and embedded images), `sanitize-html` (strict HTML allowlist), Sharp (byte/dimension validation, metadata stripping, WebP derivative storage)
 - **Testing & Quality:** ESLint 10, TypeScript `tsc`, Vitest, Testing Library, Playwright (desktop & mobile Chromium)
@@ -18,7 +18,7 @@ Mindspire University is a full-stack public university website and two-role edit
 ## Prerequisites
 
 - **Node.js:** `24.15+` (24.x LTS) or `26+` with npm (tested with Node.js `26.15.0` and npm `11.21.3`)
-- **PostgreSQL:** PostgreSQL 18 running locally on `127.0.0.1:5432` (keep the `postgres` administrator password chosen during installation)
+- **PostgreSQL:** Download and install [PostgreSQL 18.7](https://www.postgresql.org/download/) and keep the server running locally on `127.0.0.1:5432` (save the `postgres` administrator password chosen during installation)
 - **Shell:** Commands below use `npm.cmd` / `npx.cmd` for Windows PowerShell; on macOS/Linux use `npm` / `npx`
 
 ---
@@ -152,5 +152,5 @@ npm.cmd run start
 
 ## Known Limitations
 
-- **Local loopback setup:** Configured for local execution on `127.0.0.1` with PostgreSQL 18; hosted deployment, TLS termination, and external object storage are outside local demo scope.
+- **Local loopback setup:** Configured for local execution on `127.0.0.1` with PostgreSQL 18.7; hosted deployment, TLS termination, and external object storage are outside local demo scope.
 - **Local media & no outbound email:** Uploaded images are stored locally under `storage/media` (excluded from Git), inquiries are stored in PostgreSQL without sending email, and all releases happen explicitly when the reviewer confirms **Publish now**.
